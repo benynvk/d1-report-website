@@ -111,13 +111,6 @@ a:hover {
   background: #ecfeff;
   color: #0e7490;
 }
-.member-cell-name .leave-badge {
-  margin-left: 6px;
-}
-.report-row-off .report-tasks {
-  display: flex;
-  align-items: center;
-}
 .badge.holiday {
   background: #fef3c7;
   color: #b45309;
@@ -2039,6 +2032,21 @@ label {
 .source-chip {
   display: inline-flex;
   color: var(--muted);
+}
+/* Leave on the Reports page: a tinted chip like "In progress", in the primary colour. */
+.leave-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  vertical-align: middle;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+}
+.member-cell-name .leave-chip {
+  margin-left: 6px;
 }
 .auto-chip {
   margin-left: 6px;

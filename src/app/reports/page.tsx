@@ -18,7 +18,7 @@ import type { Attendance, DailyReport, Member } from '@/lib/types';
 function LeaveBadge({ leave }: { leave?: Attendance }) {
   if (!leave) return null;
   const full = leave.hours == null || leave.hours >= 8;
-  return <span className="badge holiday leave-badge">{full ? 'Day off' : `Leave ${leave.hours}h`}</span>;
+  return <span className="leave-chip">{full ? 'Day off' : `Leave ${leave.hours}h`}</span>;
 }
 
 const sum = (r: DailyReport) => r.entries.reduce((s, e) => s + e.hours, 0);
@@ -290,9 +290,15 @@ export default function ReportsPage() {
                         <span className="member-cell-name">{a.member.name}</span>
                       </div>
                     </div>
-                    <div className="report-tasks">
-                      <LeaveBadge leave={a} />
-                    </div>
+                    {/* Laid out like a task line, so the chip lines up with task names. */}
+                    <ul className="report-tasks">
+                      <li>
+                        <span className="task-hours" />
+                        <span className="task-name">
+                          <LeaveBadge leave={a} />
+                        </span>
+                      </li>
+                    </ul>
                     <div className="report-row-total">
                       <span className="muted">-</span>
                     </div>
