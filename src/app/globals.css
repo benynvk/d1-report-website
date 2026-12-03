@@ -111,6 +111,13 @@ a:hover {
   background: #ecfeff;
   color: #0e7490;
 }
+.member-cell-name .leave-badge {
+  margin-left: 6px;
+}
+.report-row-off .report-tasks {
+  display: flex;
+  align-items: center;
+}
 .badge.holiday {
   background: #fef3c7;
   color: #b45309;

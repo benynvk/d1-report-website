@@ -12,7 +12,14 @@ import { ImportReportModal } from '@/components/ImportReportModal';
 import { WipSummaryModal } from '@/components/WipSummaryModal';
 import { ChatIcon, EditIcon, TrashIcon } from '@/components/icons';
 import { addDays, formatDayLong, formatHours, progressLabel, taskLabel, taskNote, todayVN } from '@/lib/format';
-import type { DailyReport, Member } from '@/lib/types';
+import type { Attendance, DailyReport, Member } from '@/lib/types';
+
+/** "Day off" for a full day (8h, or unset), else "Leave 2h" / "Leave 4h". */
+function LeaveBadge({ leave }: { leave?: Attendance }) {
+  if (!leave) return null;
+  const full = leave.hours == null || leave.hours >= 8;
+  return <span className="badge holiday leave-badge">{full ? 'Day off' : `Leave ${leave.hours}h`}</span>;
+}
 
 const sum = (r: DailyReport) => r.entries.reduce((s, e) => s + e.hours, 0);
 const round = (h: number) => Math.round(h * 100) / 100;
@@ -40,6 +47,7 @@ export default function ReportsPage() {
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
   const [reports, setReports] = useState<DailyReport[]>([]);
+  const [leaves, setLeaves] = useState<Attendance[]>([]);
   const [visibleDays, setVisibleDays] = useState(DAYS_PAGE);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState<{ message: string; warning?: string } | null>(null);
@@ -58,10 +66,14 @@ export default function ReportsPage() {
   const load = useCallback(() => {
     setLoading(true);
     setError('');
-    api
-      .listReports({ from, to, memberId: memberId || undefined })
-      .then((r) => {
+    Promise.all([
+      api.listReports({ from, to, memberId: memberId || undefined }),
+      // Leave is shown alongside (best-effort: reports still load without it).
+      api.listAttendance({ from, to, memberId: memberId || undefined }).catch(() => [] as Attendance[]),
+    ])
+      .then(([r, a]) => {
         setReports(r);
+        setLeaves(a.filter((x) => x.status === 'holiday'));
         setVisibleDays(DAYS_PAGE);
       })
       .catch((e) => setError(e.message))
@@ -69,12 +81,19 @@ export default function ReportsPage() {
   }, [from, to, memberId]);
   useEffect(load, [load]);
 
-  // Newest day first; within a day, the order the API returned.
+  // Newest day first; within a day, the reports in API order, then whoever
+  // is on leave without a report.
+  const leaveOf = useMemo(() => new Map(leaves.map((a) => [`${a.date}|${a.member.id}`, a])), [leaves]);
   const days = useMemo(() => {
-    const map = new Map<string, DailyReport[]>();
-    for (const r of reports) map.set(r.date, [...(map.get(r.date) ?? []), r]);
-    return [...map.entries()];
-  }, [reports]);
+    const map = new Map<string, { reports: DailyReport[]; offOnly: Attendance[] }>();
+    const day = (d: string) => map.get(d) ?? map.set(d, { reports: [], offOnly: [] }).get(d)!;
+    for (const r of reports) day(r.date).reports.push(r);
+    for (const a of leaves) {
+      const g = day(a.date);
+      if (!g.reports.some((r) => r.member.id === a.member.id)) g.offOnly.push(a);
+    }
+    return [...map.entries()].sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0));
+  }, [reports, leaves]);
 
   // Infinite scroll by day groups.
   useEffect(() => {
@@ -182,7 +201,7 @@ export default function ReportsPage() {
 
         {loading ? (
           <Loading />
-        ) : reports.length === 0 ? (
+        ) : days.length === 0 ? (
           <div className="empty">
             No reports in this range.{' '}
             <button className="link-btn" onClick={openAdd}>
@@ -191,7 +210,7 @@ export default function ReportsPage() {
           </div>
         ) : (
           <div className="day-groups">
-            {days.slice(0, visibleDays).map(([date, list]) => (
+            {days.slice(0, visibleDays).map(([date, { reports: list, offOnly }]) => (
               <section key={date} className="day-group">
                 <div className="day-group-head">
                   <span className="day-group-date">{formatDayLong(date)}</span>
@@ -200,6 +219,10 @@ export default function ReportsPage() {
                     {(() => {
                       const h = round(list.reduce((t, r) => t + sum(r), 0));
                       return h ? ` · ${h}h` : '';
+                    })()}
+                    {(() => {
+                      const off = leaves.filter((a) => a.date === date).length;
+                      return off ? ` · ${off} on leave` : '';
                     })()}
                   </span>
                 </div>
@@ -223,6 +246,7 @@ export default function ReportsPage() {
                                 Auto
                               </span>
                             )}
+                            <LeaveBadge leave={leaveOf.get(`${r.date}|${r.member.id}`)} />
                           </span>
                         </div>
                       </div>
@@ -258,6 +282,36 @@ export default function ReportsPage() {
                     </div>
                   );
                 })}
+                {offOnly.map((a) => (
+                  <div key={a.id} className="report-row report-row-off">
+                    <div className="member-cell report-row-member">
+                      <Avatar name={a.member.name} src={avatarOf.get(a.member.id)} size={28} />
+                      <div className="member-cell-text">
+                        <span className="member-cell-name">{a.member.name}</span>
+                      </div>
+                    </div>
+                    <div className="report-tasks">
+                      <LeaveBadge leave={a} />
+                    </div>
+                    <div className="report-row-total">
+                      <span className="muted">-</span>
+                    </div>
+                    <div className="row-actions">
+                      <button
+                        className="icon-only"
+                        onClick={() => {
+                          setNotice(null);
+                          setEditTarget({ memberId: a.member.id, date: a.date });
+                          setShowImport(true);
+                        }}
+                        title="Edit"
+                        aria-label="Edit day"
+                      >
+                        <EditIcon />
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </section>
             ))}
             {visibleDays < days.length && (
