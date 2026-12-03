@@ -643,6 +643,35 @@ export async function writeEntry(
   return writeRichLines(dateIso, member, column, rich);
 }
 
+/** What a full day off reads as in the Morning cell. */
+export const DAY_OFF_TEXT = 'Holiday';
+
+/**
+ * Mirrors a full day off into the WIP sheet: Morning "Holiday", Evening
+ * empty. Taking the day off back (`off: false`) clears a Morning cell that
+ * says just "Holiday". Same members as syncReport; never throws.
+ */
+export async function syncDayOff(member: Member, dateIso: string, off: boolean): Promise<WipSyncResult> {
+  if (member.role !== 'full_time') return { updated: false, skipped: 'only full-time members are mirrored' };
+  if (!member.wipName) return { updated: false, skipped: 'no WIP name set for this member' };
+  const session = new SheetSession();
+  try {
+    if (off) {
+      await writeRichLines(dateIso, member, 'morning', [{ display: DAY_OFF_TEXT }], session);
+      await writeRichLines(dateIso, member, 'evening', [], session);
+      return { updated: true, column: 'morning', date: dateIso };
+    }
+    const morning = await memberCell(dateIso, member.wipName, 'morning', session);
+    if (morning.trim().toLowerCase() !== DAY_OFF_TEXT.toLowerCase()) return { updated: false, skipped: 'nothing to undo' };
+    await writeRichLines(dateIso, member, 'morning', [], session);
+    return { updated: true, column: 'morning', date: dateIso };
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    console.warn(`syncDayOff failed for ${member.name} (${dateIso}): ${error}`);
+    return { updated: false, date: dateIso, error };
+  }
+}
+
 /**
  * Which column a report for `dateIso` belongs to, by the clock: today before
  * 16:00 is the day's plan (Morning); from 16:00, or any earlier date, it's

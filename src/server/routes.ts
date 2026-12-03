@@ -132,7 +132,7 @@ api.post('/attendance', async (c) => {
       hours: z.union([z.literal(2), z.literal(4), z.literal(8)]).optional(),
     }),
   );
-  return send(await attendance.setStatus(dto.memberId, dto.date, dto.status, dto.hours));
+  return send(await attendance.setDayStatus(dto.memberId, dto.date, dto.status, dto.hours));
 });
 
 // ---------- Reports ----------

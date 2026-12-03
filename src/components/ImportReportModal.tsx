@@ -478,12 +478,23 @@ export function ImportReportModal({
       setWarn('');
       setSaving(true);
       try {
-        if (leaveHours != null) await api.setAttendance(memberId, date, 'holiday', leaveHours);
-        else if (hadLeave) await api.setAttendance(memberId, date, 'none');
+        const att =
+          leaveHours != null
+            ? await api.setAttendance(memberId, date, 'holiday', leaveHours)
+            : hadLeave
+              ? await api.setAttendance(memberId, date, 'none')
+              : null;
         const who = member?.name ?? 'Member';
         let result: ImportResult;
         if (fullDayOff) {
-          result = { message: `${who} is off on ${formatDate(date)}.` };
+          // The server drops the day's report and writes "Holiday" to the WIP sheet.
+          result = {
+            message:
+              `${who} is off on ${formatDate(date)}.` +
+              (att?.reportDeleted ? ' Their report for that day was removed.' : '') +
+              (att?.wipSync?.updated ? ' WIP sheet: Holiday.' : ''),
+            warning: att?.wipSync?.error ? `The WIP sheet was not updated: ${att.wipSync.error}` : undefined,
+          };
         } else if (filled.length) {
           const entries = filled.map((r) => rowToEntry(r, config));
           const report = await api.importReport({ memberId, date, text: entries.map(entryLine).join('\n'), entries });

@@ -172,7 +172,7 @@ export const api = {
     status: AttendanceStatus | 'none',
     hours?: number,
   ) =>
-    request<Attendance | null>('/attendance', {
+    request<{ attendance: Attendance | null; reportDeleted: boolean; wipSync?: WipSyncResult }>('/attendance', {
       method: 'POST',
       body: JSON.stringify({ memberId, date, status, hours }),
     }),

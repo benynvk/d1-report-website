@@ -126,6 +126,15 @@ export async function listJson(filters: ListFilters): Promise<string> {
   return loadJson(await filterSql(filters));
 }
 
+/** Deletes a member's report for a day, if any (a full day off has no tasks). */
+export async function removeFor(memberId: string, date: string): Promise<boolean> {
+  const gone = await db()
+    .delete(dailyReports)
+    .where(and(eq(dailyReports.memberId, memberId), eq(dailyReports.date, date)))
+    .returning({ id: dailyReports.id });
+  return gone.length > 0;
+}
+
 export async function remove(id: string): Promise<void> {
   await db().delete(dailyReports).where(eq(dailyReports.id, id));
 }

@@ -5,6 +5,8 @@ import type { Attendance, AttendanceStatus, Member } from '../db/schema';
 import { badRequest } from '../http';
 import { findOne as findMember } from './members';
 import { getActiveProjectId } from './projects';
+import * as reports from './reports';
+import * as wip from './wip';
 
 const { attendances, members } = schema;
 
@@ -89,4 +91,30 @@ export async function setStatus(
   const { memberId: _id, ...rest } = row;
   const { avatarUrl: _a, ...memberRef } = member;
   return { ...rest, member: memberRef };
+}
+
+const isFullDay = (a: { status: string; hours: number | null } | undefined) =>
+  a?.status === 'holiday' && (a.hours == null || a.hours >= 8);
+
+/**
+ * setStatus, plus what a full day off means elsewhere: no report for that
+ * day (any saved one is deleted) and "Holiday" in the WIP sheet's Morning
+ * with the Evening left empty. Undoing a full day off clears that "Holiday".
+ */
+export async function setDayStatus(
+  memberId: string,
+  date: string,
+  status: AttendanceStatus | 'none',
+  hours?: number,
+): Promise<{ attendance: AttendanceWithMember | null; reportDeleted: boolean; wipSync?: wip.WipSyncResult }> {
+  const before = (await mapForDate(date)).get(memberId);
+  const attendance = await setStatus(memberId, date, status, hours);
+  const member = await findMember(memberId);
+  const offNow = isFullDay(attendance ?? undefined);
+  if (offNow) {
+    const reportDeleted = await reports.removeFor(member.id, date);
+    return { attendance, reportDeleted, wipSync: await wip.syncDayOff(member, date, true) };
+  }
+  if (isFullDay(before)) return { attendance, reportDeleted: false, wipSync: await wip.syncDayOff(member, date, false) };
+  return { attendance, reportDeleted: false };
 }
