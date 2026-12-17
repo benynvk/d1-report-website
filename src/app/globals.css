@@ -554,6 +554,91 @@ a:hover {
   justify-content: center;
   padding: 44px;
 }
+/* ---------- Skeleton loading (components/Skeleton.tsx) ---------- */
+.sk {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+  max-width: 100%;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+.sk-round {
+  border-radius: 999px;
+}
+/* A light sweeping across, so it reads as "loading", not as empty boxes. */
+.sk::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 8%, transparent), transparent);
+  animation: sk-sweep 1.4s ease-in-out infinite;
+}
+@keyframes sk-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk::after {
+    animation: none;
+  }
+}
+.sk-text {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+}
+.sk-list {
+  display: flex;
+  flex-direction: column;
+}
+.sk-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 18px;
+}
+.sk-row + .sk-row {
+  border-top: 1px solid var(--border);
+}
+.sk-row .sk-name {
+  margin-top: 7px;
+}
+.sk-lines {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 7px;
+}
+.sk-row > .sk:last-child:not(.sk-round) {
+  margin-top: 7px;
+}
+.sk-bar-row {
+  align-items: center;
+}
+.sk-bar-track {
+  flex: 1;
+  min-width: 0;
+}
+/* Stand-in for a text area (WIP summary). */
+.sk-box {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+/* Inside a settings section the text skeleton sits flush, not padded like a panel. */
+.settings-section .sk-text {
+  padding: 4px 0;
+}
+.sk-center {
+  justify-self: center;
+  margin-top: 9px;
+}
 .btn-spin {
   display: inline-flex;
   align-items: center;
@@ -2048,11 +2133,7 @@ label {
 .member-cell-name .leave-chip {
   margin-left: 6px;
 }
-/* Another project's tasks on the Reports page: listed muted, never counted. */
-.report-tasks .other-project-line,
-.report-tasks .other-project-line .task-name a {
-  color: var(--muted);
-}
+/* Another project's tasks on the Reports page: like D1's, told apart by the chip after the name. */
 .other-project-line .project-chip {
   margin-left: 8px;
 }
@@ -2453,15 +2534,24 @@ label {
   border-style: dashed;
 }
 /* A project's name as a pill (report form sections, Reports page). */
+/*
+ * Another project's chip and its "+ Visibl task" button share one colour,
+ * set per project as --project-color (lib/format.ts projectStyle).
+ */
+.project-chip,
+.btn.add-project-task {
+  --project-fill: color-mix(in srgb, var(--project-color, var(--muted)) 22%, transparent);
+  --project-ink: color-mix(in srgb, var(--project-color, var(--muted)) 75%, var(--text));
+}
 .project-chip {
   display: inline-block;
   padding: 1px 8px;
   border-radius: 999px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
-  color: var(--muted);
-  border: 1px solid var(--border);
+  color: var(--project-ink);
+  background: var(--project-fill);
 }
 .task-project-head {
   padding: 6px 10px 0;
@@ -2477,14 +2567,20 @@ label {
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  border-color: transparent;
-  color: var(--text);
-  background: color-mix(in srgb, var(--text) 20%, transparent);
 }
-/* This project's chip: solid primary, like the main buttons (others stay neutral). */
+/* "+ Visibl task": the same fill as the Visibl chip, so button and section read as one. */
+.btn.add-project-task {
+  border-color: transparent;
+  color: var(--project-ink);
+  background: var(--project-fill);
+}
+.btn.add-project-task:hover {
+  background: color-mix(in srgb, var(--project-color, var(--muted)) 32%, transparent);
+}
+/* This project's chip: matte red, the D1 logo's colour (others take their own colour). */
 .task-project-head .project-chip-main {
-  color: var(--btn-primary-text);
-  background: var(--btn-primary-bg);
+  color: #fff;
+  background: #b4363c;
 }
 /* Under its chip the column header loses its rounded "top of the box" look. */
 .task-project-head + .task-row-head {

@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import { formatDate, formatHours, progressLabel, taskLabel, taskNote } from '@/lib/format';
 import type { DailyReport } from '@/lib/types';
 import { Avatar } from './Avatar';
-import { Loading } from './Spinner';
+import { SkeletonList } from './Skeleton';
 
 const sum = (r: DailyReport) => r.entries.reduce((s, e) => s + e.hours, 0);
 const PAGE = 10;
@@ -79,7 +79,7 @@ export function MemberDetail({
           </div>
         </div>
         {loading ? (
-          <Loading />
+          <SkeletonList rows={4} lines={2} avatar={false} />
         ) : reports.length === 0 ? (
           <div className="empty">No records yet.</div>
         ) : (

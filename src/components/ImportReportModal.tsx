@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { Select } from './Select';
-import { Loading, Spinner } from './Spinner';
+import { Spinner } from './Spinner';
+import { SkeletonList, SkeletonTaskRows } from './Skeleton';
 import { Avatar } from './Avatar';
 import { ReportDateField } from './ReportDateField';
 import { CloseIcon } from './icons';
-import { addDays, formatDate, formatDayLong, formatHours, otherProjects, taskNote, todayVN } from '@/lib/format';
+import { addDays, formatDate, formatDayLong, formatHours, otherProjects, projectStyle, taskNote, todayVN } from '@/lib/format';
 import { WORK_NOTES } from '@/lib/work-notes';
 import type { DailyReport, Member, MemberRole, ReportConfig, WipSyncResult } from '@/lib/types';
 
@@ -854,7 +855,7 @@ export function ImportReportModal({
         {!memberId ? (
           <div className="empty sm">Select your profile</div>
         ) : loading ? (
-          <Loading />
+          <SkeletonTaskRows />
         ) : fullDayOff ? (
           <div className="empty sm">Full day off - no tasks needed.</div>
         ) : (
@@ -887,6 +888,7 @@ export function ImportReportModal({
                   <div className="task-project-head">
                     <span
                       className="project-chip hint"
+                      style={projectStyle(p)}
                       data-hint={`${p} tasks go to the WIP sheet, but are not counted in ${mainCode} reports.`}
                     >
                       {p}
@@ -903,7 +905,8 @@ export function ImportReportModal({
               {projects.map((p) => (
                 <button
                   key={p}
-                  className="btn ghost sm"
+                  className="btn ghost sm add-project-task"
+                  style={projectStyle(p)}
                   onClick={() => addTask(p)}
                   title={`Time on ${p}: written to the WIP sheet, not counted in ${mainCode} reports`}
                 >
@@ -921,7 +924,7 @@ export function ImportReportModal({
             {boardOpen && (
               <div className="board-picker" ref={boardRef}>
                 {boardLoading ? (
-                  <Loading />
+                  <SkeletonList rows={4} avatar={false} trailing={false} />
                 ) : !board?.length ? (
                   <div className="empty sm">No open D1 tasks assigned to {member?.name}.</div>
                 ) : (

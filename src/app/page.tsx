@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
-import { Loading } from '@/components/Spinner';
+import { SkeletonBars, SkeletonList } from '@/components/Skeleton';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Avatar } from '@/components/Avatar';
 import { MemberDetail } from '@/components/MemberDetail';
@@ -176,7 +176,7 @@ export default function HomePage() {
           {formatDate(to)}
         </div>
         {chartLoading ? (
-          <Loading />
+          <SkeletonBars />
         ) : members.length === 0 ? (
           <div className="empty">No reports in this range.</div>
         ) : (
@@ -365,7 +365,7 @@ function DayPanel({
           {title} · {formatDate(date)}
         </div>
         {loading ? (
-          <Loading />
+          <SkeletonList rows={4} lines={2} />
         ) : !data || data.members.length === 0 ? (
           <div className="empty">No members.</div>
         ) : (

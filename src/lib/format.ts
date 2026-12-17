@@ -85,6 +85,24 @@ export function formatDayLong(iso: string): string {
  * The other projects a member works on, from their WIP team ("D1 + Ivy +
  * Songtradr" with main "D1" -> ["Ivy", "Songtradr"]).
  */
+/**
+ * Colours for other projects' chips. No red: that is the main project's
+ * (matte red, like the D1 logo). Seven, with the hash below, gives the
+ * team's current projects one colour each.
+ */
+const PROJECT_COLORS = ['#22c55e', '#f59e0b', '#06b6d4', '#ec4899', '#3b82f6', '#14b8a6', '#a855f7'];
+
+/**
+ * A project's chip colour, picked from its name so it is the same on every
+ * page and every load ("Visibl" is always the same colour). Set as the
+ * `--project-color` custom property that `.project-chip` reads.
+ */
+export function projectStyle(project: string): React.CSSProperties {
+  let hash = 0;
+  for (const ch of project.trim().toLowerCase()) hash = (Math.imul(hash, 9) + ch.charCodeAt(0)) >>> 0;
+  return { '--project-color': PROJECT_COLORS[hash % PROJECT_COLORS.length] } as React.CSSProperties;
+}
+
 export function otherProjects(wipTeam: string | null | undefined, main: string | null | undefined): string[] {
   const own = (main ?? '').trim().toLowerCase();
   return (wipTeam ?? '')

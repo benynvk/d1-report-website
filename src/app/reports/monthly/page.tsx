@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
-import { Loading } from '@/components/Spinner';
+import { SkeletonList, SkeletonText } from '@/components/Skeleton';
 import { Select } from '@/components/Select';
 import { LOGO_URL } from '@/lib/brand';
 import { reportLabel } from '@/lib/format';
@@ -244,7 +244,10 @@ export default function MonthlyReportPage() {
       {error && <div className="alert error">{error}</div>}
 
       {loading ? (
-        <Loading />
+        <div className="panel">
+          <SkeletonText lines={3} />
+          <SkeletonList rows={6} />
+        </div>
       ) : (
         <div className="rpt-doc">
           <header className="rpt-head">

@@ -4,14 +4,14 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { Select } from '@/components/Select';
-import { Loading } from '@/components/Spinner';
+import { SkeletonReports } from '@/components/Skeleton';
 import { useConfirm } from '@/components/Confirm';
 import { Avatar } from '@/components/Avatar';
 import { DateField } from '@/components/DateField';
 import { ImportReportModal } from '@/components/ImportReportModal';
 import { WipSummaryModal } from '@/components/WipSummaryModal';
 import { ChatIcon, EditIcon, TrashIcon } from '@/components/icons';
-import { addDays, formatDayLong, formatHours, progressLabel, taskLabel, taskNote, todayVN } from '@/lib/format';
+import { addDays, formatDayLong, formatHours, progressLabel, projectStyle, taskLabel, taskNote, todayVN } from '@/lib/format';
 import type { Attendance, DailyReport, Member } from '@/lib/types';
 
 /** "Day off" for a full day (8h, or unset), else "Leave 2h" / "Leave 4h". */
@@ -200,7 +200,7 @@ export default function ReportsPage() {
         </div>
 
         {loading ? (
-          <Loading />
+          <SkeletonReports />
         ) : days.length === 0 ? (
           <div className="empty">
             No reports in this range.{' '}
@@ -267,7 +267,7 @@ export default function ReportsPage() {
                             </span>
                           </li>
                         ))}
-                        {/* Other projects' tasks: listed, muted and tagged, never counted in the totals. */}
+                        {/* Other projects' tasks: listed and tagged, never counted in the totals. */}
                         {r.otherEntries.map((e) => {
                           // No Teamwork title for another project's link: its note names it, else the link does.
                           const label = e.taskName.trim() || e.href || 'Task';
@@ -283,7 +283,9 @@ export default function ReportsPage() {
                                   label
                                 )}
                                 {e.inProgress && <span className="wip-chip">{progressLabel(e)}</span>}
-                                <span className="project-chip">{e.project}</span>
+                                <span className="project-chip" style={projectStyle(e.project ?? '')}>
+                                  {e.project}
+                                </span>
                               </span>
                             </li>
                           );

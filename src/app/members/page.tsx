@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { useConfirm } from '@/components/Confirm';
-import { Loading, Spinner } from '@/components/Spinner';
+import { Spinner } from '@/components/Spinner';
+import { SkeletonList } from '@/components/Skeleton';
 import { Select } from '@/components/Select';
 import { Avatar } from '@/components/Avatar';
 import { MemberDetail } from '@/components/MemberDetail';
@@ -103,7 +104,7 @@ export default function MembersPage() {
 
       <div className="panel">
         {loading ? (
-          <Loading />
+          <SkeletonList rows={6} />
         ) : members.length === 0 ? (
           <div className="empty">
             No members yet.{' '}

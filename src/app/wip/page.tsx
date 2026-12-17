@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { Avatar } from '@/components/Avatar';
 import { DateField } from '@/components/DateField';
-import { Loading, Spinner } from '@/components/Spinner';
+import { Spinner } from '@/components/Spinner';
+import { SkeletonList } from '@/components/Skeleton';
 import { useConfirm } from '@/components/Confirm';
 import { BellIcon, ChevronLeft, ChevronRight } from '@/components/icons';
 import { addDays, monthLabel, todayVN } from '@/lib/format';
@@ -166,7 +167,7 @@ export default function WipPage() {
         </div>
 
         {loading ? (
-          <Loading />
+          <SkeletonList rows={6} lines={2} avatar={false} trailing={false} />
         ) : error ? (
           <div className="empty">
             {error}

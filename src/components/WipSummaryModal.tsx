@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { DateField } from './DateField';
-import { Loading } from './Spinner';
+import { SkeletonText } from './Skeleton';
 import { formatDate, progressLabel, reportLabel, taskNote } from '@/lib/format';
 import type { DailyReport, Member } from '@/lib/types';
 
@@ -183,7 +183,9 @@ export function WipSummaryModal({
         {error && <div className="alert error">{error}</div>}
 
         {loading ? (
-          <Loading />
+          <div className="sk-box" style={{ minHeight: 380 }}>
+            <SkeletonText lines={12} />
+          </div>
         ) : (
           <textarea
             value={text}

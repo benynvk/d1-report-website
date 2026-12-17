@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useConfirm } from '@/components/Confirm';
 import { Loading, Spinner } from '@/components/Spinner';
+import { SkeletonText } from '@/components/Skeleton';
 import { Select } from '@/components/Select';
 import { CloseIcon, ExternalIcon } from '@/components/icons';
 import { monthLabel } from '@/lib/format';
@@ -109,7 +110,7 @@ function GoogleConnection({ onError }: { onError: (m: string) => void }) {
       sub="The Google account the app uses to read and write the WIP spreadsheet."
     >
       {!status ? (
-        <Loading />
+        <SkeletonText lines={1} />
       ) : status.connected ? (
         <div className="settings-line">
           <span className="settings-status">
@@ -206,7 +207,7 @@ function MonthSheets({ onError }: { onError: (m: string) => void }) {
       )}
 
       {!configs ? (
-        <Loading />
+        <SkeletonText lines={2} />
       ) : configs.length === 0 ? (
         <div className="empty sm">No sheets yet.</div>
       ) : (
@@ -274,7 +275,7 @@ function TaskTypes({ onError }: { onError: (m: string) => void }) {
       sub="Every reported task needs a Teamwork link, except these (meetings, reviews…)."
     >
       {!types ? (
-        <Loading />
+        <SkeletonText lines={2} />
       ) : (
         <div className="chip-list">
           {types.map((t) => (
