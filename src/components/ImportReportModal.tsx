@@ -265,7 +265,7 @@ export function ImportReportModal({
 
   /** A blank row the user is nudged back to instead of getting another one. */
   const [nudge, setNudge] = useState<string | null>(null);
-  const nudgeTimer = useRef<ReturnType<typeof setTimeout>>();
+  const nudgeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const nudgeTo = (key: string) => {
     setNudge(key);
     focusRow(key);
