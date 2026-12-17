@@ -2056,9 +2056,6 @@ label {
 .other-project-line .project-chip {
   margin-right: 2px;
 }
-.other-project-note {
-  font-size: 12px;
-}
 .auto-chip {
   margin-left: 6px;
   padding: 1px 6px;
@@ -2429,6 +2426,12 @@ label {
   font-size: 12px;
   color: var(--red);
   margin-top: 4px;
+}
+/* "Move to Visibl" after a misplaced-task error. */
+.row-error-action {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 600;
 }
 .switch-cell {
   display: flex;

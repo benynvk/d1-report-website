@@ -147,7 +147,14 @@ api.get('/reports', async (c) => {
   return new Response(json, { headers: { 'Content-Type': 'application/json' } });
 });
 api.get('/reports/config', async () => send(await reports.reportConfig()));
-api.get('/reports/resolve-title', async (c) => send({ title: await teamwork.resolveTitle(query(c, 'url') ?? null) }));
+api.get('/reports/resolve-title', async (c) => {
+  const info = await teamwork.taskInfo(query(c, 'url') ?? null);
+  return send({
+    title: info && info !== 'hidden' ? info.title : null,
+    /** The task's Teamwork project when it isn't ours; '' when Teamwork hides it; null = ours / unknown. */
+    otherProject: teamwork.isOtherProject(info) ? (info !== 'hidden' && info?.projectName) || '' : null,
+  });
+});
 api.post('/reports/import', async (c) => {
   const dto = await body(
     c,

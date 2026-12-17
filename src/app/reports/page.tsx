@@ -287,7 +287,6 @@ export default function ReportsPage() {
                             <span className="task-hours">{o.hours > 0 ? formatHours(o.hours) : ''}</span>
                             <span className="task-name">
                               <span className="project-chip">{o.project}</span> {o.count} task{o.count === 1 ? '' : 's'}
-                              <span className="other-project-note"> · not counted</span>
                             </span>
                           </li>
                         ))}

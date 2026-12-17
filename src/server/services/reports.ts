@@ -201,8 +201,17 @@ export async function upsert(input: {
     );
   }
 
-  // Official task names from Teamwork (best-effort; our token only sees this project's tasks).
-  const titles = await teamwork.resolveMany(entries.map((e) => (e.project ? null : e.href)));
+  // What Teamwork knows of each linked task (best-effort; our token only sees this project's tasks).
+  const infos = await Promise.all(entries.map((e) => (e.project ? null : teamwork.taskInfo(e.href))));
+  // A task of another project logged as this project's would count where it must not.
+  const misplaced = entries.filter((_, i) => teamwork.isOtherProject(infos[i]));
+  if (misplaced.length) {
+    const code = (await getActiveProject()).code;
+    throw badRequest(
+      `Not ${code} tasks - log them under their own project instead: ${misplaced.map((e) => e.href).join(', ')}`,
+    );
+  }
+  const titles = infos.map((info) => (info && info !== 'hidden' ? info.title : null));
 
   const [report] = await db()
     .insert(dailyReports)
@@ -376,8 +385,12 @@ export async function saveAutoWip(
     if (url && linkTitleOnly && notes.has(url)) e.taskName = notes.get(url)!;
   }
   const rawText = lines.map((l) => `${l.prefix ?? ''}${l.display}${l.suffix ?? ''}`).join('\n');
-  // Auto-WIP only knows this project's tasks: other projects' ones already logged stay.
-  entries.push(...kept.filter((e) => e.project));
+  // Auto-WIP's scope is this project: a link to another project's task in the
+  // cell is left out of the report, and other projects' tasks already logged stay.
+  const infos = await Promise.all(entries.map((e) => teamwork.taskInfo(e.href)));
+  const own = entries.filter((_, i) => !teamwork.isOtherProject(infos[i]));
+  if (!own.length) return 'nothing-to-save';
+  entries.splice(0, entries.length, ...own, ...kept.filter((e) => e.project));
   await upsert({ member, date, rawText, source: 'auto-wip', entries });
   return 'saved';
 }

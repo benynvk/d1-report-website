@@ -132,7 +132,7 @@ export const api = {
     request<DailyReport[]>(`/reports${qs(params)}`),
   reportConfig: () => request<ReportConfig>('/reports/config'),
   resolveTaskTitle: (url: string) =>
-    request<{ title: string | null }>(`/reports/resolve-title${qs({ url })}`),
+    request<{ title: string | null; otherProject: string | null }>(`/reports/resolve-title${qs({ url })}`),
   importReport: (data: {
     memberId?: string;
     email?: string;

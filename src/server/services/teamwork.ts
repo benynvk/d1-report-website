@@ -7,7 +7,6 @@ import type { BoardTask } from './auto-wip-rules';
  * isolate — best-effort only.
  */
 const base = () => config.taskUrlPrefix.replace(/\/$/, '');
-const titleCache = new Map<string, string>();
 
 function authHeader(): string {
   return `Basic ${btoa(`${config.teamworkToken}:x`)}`;
@@ -34,30 +33,68 @@ export function canonicalTaskUrl(url: string | null): string | null {
   return id ? `${base()}/app/tasks/${id}` : url;
 }
 
-/** The official task name for a Teamwork task URL, or null. */
-export async function resolveTitle(url: string | null): Promise<string | null> {
+/** A Teamwork task as far as this app needs it. */
+export interface TaskInfo {
+  title: string;
+  projectId: string;
+  projectName: string;
+}
+
+const infoCache = new Map<string, TaskInfo | 'hidden'>();
+
+/**
+ * The task behind a Teamwork task URL: its title and project. 'hidden' when
+ * Teamwork won't show it (404/403 — our account is only on this project, so
+ * that means another project's task); null when it couldn't be checked (no
+ * token, not a task URL, network error).
+ */
+export async function taskInfo(url: string | null): Promise<TaskInfo | 'hidden' | null> {
   if (!config.teamworkToken) return null;
   const id = extractTaskId(url);
   if (!id) return null;
-  const cached = titleCache.get(id);
+  const cached = infoCache.get(id);
   if (cached) return cached;
   try {
     const res = await fetch(`${base()}/tasks/${id}.json`, {
       headers: { Authorization: authHeader() },
       signal: AbortSignal.timeout(6000),
     });
+    if (res.status === 404 || res.status === 403) {
+      infoCache.set(id, 'hidden');
+      return 'hidden';
+    }
     if (!res.ok) {
       warnAuth(res.status, `task ${id}`);
       return null;
     }
-    const data: any = await res.json();
-    const name: string | null = data?.['todo-item']?.content ?? null;
-    if (name) titleCache.set(id, name);
-    return name;
+    const item: any = (await res.json())?.['todo-item'];
+    if (!item?.content) return null;
+    const info: TaskInfo = {
+      title: item.content,
+      projectId: String(item['project-id'] ?? ''),
+      projectName: item['project-name'] ?? '',
+    };
+    infoCache.set(id, info);
+    return info;
   } catch (err) {
     console.warn(`Teamwork resolve failed for ${id}: ${err}`);
     return null;
   }
+}
+
+/**
+ * Whether a task belongs to another project than ours (TEAMWORK_PROJECT_ID):
+ * true / false, or null when unknown (couldn't be checked).
+ */
+export function isOtherProject(info: TaskInfo | 'hidden' | null): boolean | null {
+  if (!info) return null;
+  return info === 'hidden' || info.projectId !== String(config.teamworkProjectId);
+}
+
+/** The official task name for a Teamwork task URL, or null. */
+export async function resolveTitle(url: string | null): Promise<string | null> {
+  const info = await taskInfo(url);
+  return info && info !== 'hidden' ? info.title : null;
 }
 
 export function resolveMany(urls: (string | null)[]): Promise<(string | null)[]> {

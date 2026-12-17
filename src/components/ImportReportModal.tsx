@@ -29,6 +29,12 @@ interface RowState {
   previewTitle?: string | null;
   previewLoading?: boolean;
   /**
+   * For a link: the Teamwork project it belongs to when that isn't ours
+   * ('' = Teamwork hides it, i.e. another project's); null = ours;
+   * undefined = not checked yet.
+   */
+  otherProject?: string | null;
+  /**
    * Another project the time went to (e.g. "Visibl"); null = this project.
    * Such a task is any text or link — it is kept for the WIP sheet and left
    * out of every report.
@@ -78,8 +84,29 @@ const taskTypeOf = (text: string, allowed: string[]) =>
 /** The "Other" task type, under which free-text tasks are saved (null if not configured). */
 const otherTypeOf = (allowed: string[]) => allowed.find((t) => t.toLowerCase() === 'other') ?? null;
 
+/** "Visibl - " / "Visible: " / "The Yard |" / "Visibl " — a project named up front in free text (one extra letter allowed). */
+const projectPrefix = (project: string) =>
+  new RegExp(`^${project.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&')}[a-z]?(?:\\s*[-:|]\\s*|\\s+)`, 'i');
+
+/**
+ * Where a row of this project's table really belongs when it's another
+ * project's task: a link Teamwork files under another project, or text that
+ * starts with one of the member's other projects. `target` is the section
+ * to move it to, when that's clear.
+ */
+function misplaced(r: RowState, projects: string[]): { label: string; target: string | null } | null {
+  if (r.project || isBlank(r)) return null;
+  if (isLink(r.text)) {
+    if (r.otherProject == null) return null;
+    const named = projects.find((p) => r.otherProject && r.otherProject.toLowerCase().startsWith(p.toLowerCase()));
+    return { label: r.otherProject || 'another project', target: named ?? (projects.length === 1 ? projects[0] : null) };
+  }
+  const named = projects.find((p) => projectPrefix(p).test(r.text.trim()));
+  return named ? { label: named, target: named } : null;
+}
+
 /** Why a row can't be saved, or null when it's fine (or still blank). */
-function rowError(r: RowState, config: ReportConfig | null): string | null {
+function rowError(r: RowState, config: ReportConfig | null, projects: string[]): string | null {
   if (isBlank(r)) return null;
   if (r.hours.trim()) {
     const h = parseFloat(r.hours);
@@ -92,6 +119,13 @@ function rowError(r: RowState, config: ReportConfig | null): string | null {
   const text = r.text.trim();
   if (r.project) return text ? null : `Describe the ${r.project} task, or paste its link.`;
   if (!text) return 'Paste a Teamwork link, pick a task type, or describe the task.';
+  const elsewhere = misplaced(r, projects);
+  if (elsewhere) {
+    const main = config?.projectCode ?? 'D1';
+    return elsewhere.label === 'another project'
+      ? `This task is not in ${main} on Teamwork - only ${main} tasks go here.`
+      : `This is a ${elsewhere.label} task, not ${main}.`;
+  }
   if (isLink(text)) {
     return canonicalTeamworkLink(text, config?.taskUrlPrefix) ? null : 'Not a Teamwork task link (…/app/tasks/123).';
   }
@@ -310,10 +344,10 @@ export function ImportReportModal({
     if (!isLink(text)) return;
     updateRow(key, { previewLoading: true });
     try {
-      const { title } = await api.resolveTaskTitle(text.trim());
-      updateRow(key, { previewTitle: title, previewLoading: false });
+      const { title, otherProject } = await api.resolveTaskTitle(text.trim());
+      updateRow(key, { previewTitle: title, otherProject, previewLoading: false });
     } catch {
-      updateRow(key, { previewTitle: null, previewLoading: false });
+      updateRow(key, { previewTitle: null, otherProject: undefined, previewLoading: false });
     }
   };
 
@@ -485,8 +519,6 @@ export function ImportReportModal({
 
   // ---------- Derived ----------
   const filled = rows.filter((r) => !isBlank(r));
-  const errors = new Map(filled.map((r) => [r.key, rowError(r, config)]));
-  const hasErrors = [...errors.values()].some(Boolean);
   // The whole working day counts toward the hours check, other projects included.
   const totalHours = round(filled.reduce((s, r) => s + (parseFloat(r.hours) || 0), 0));
   const anyHours = filled.some((r) => r.hours.trim());
@@ -496,6 +528,16 @@ export function ImportReportModal({
   const projects = [
     ...new Set([...otherProjects(member?.wipTeam, mainCode), ...rows.flatMap((r) => (r.project ? [r.project] : []))]),
   ];
+  const errors = new Map(filled.map((r) => [r.key, rowError(r, config, projects)]));
+  const hasErrors = [...errors.values()].some(Boolean);
+  /** Moves a misplaced row to its project's section ("Visibl - fix x" -> "fix x"). */
+  const moveRow = (r: RowState, project: string) =>
+    updateRow(r.key, {
+      project,
+      text: isLink(r.text) ? r.text : r.text.trim().replace(projectPrefix(project), ''),
+      previewTitle: undefined,
+      otherProject: undefined,
+    });
   const hoursOf = (project: string | null) =>
     round(filled.filter((r) => r.project === project).reduce((s, r) => s + (parseFloat(r.hours) || 0), 0));
   const otherHours = round(totalHours - hoursOf(null));
@@ -589,7 +631,7 @@ export function ImportReportModal({
                 type="button"
                 className="icon-only"
                 onClick={() => {
-                  updateRow(r.key, { text: '', previewTitle: undefined });
+                  updateRow(r.key, { text: '', previewTitle: undefined, otherProject: undefined });
                   focusRow(r.key);
                 }}
                 title="Change"
@@ -609,7 +651,7 @@ export function ImportReportModal({
                 // Not while nudging: the menu would cover the highlighted row.
                 onFocus={() => nudge !== r.key && setSuggest({ key: r.key, index: 0 })}
                 onChange={(e) => {
-                  updateRow(r.key, { text: e.target.value, previewTitle: undefined });
+                  updateRow(r.key, { text: e.target.value, previewTitle: undefined, otherProject: undefined });
                   setSuggest({ key: r.key, index: 0 });
                 }}
                 onBlur={(e) => {
@@ -644,7 +686,20 @@ export function ImportReportModal({
               )}
             </div>
           )}
-          {err && <div className="row-error">{err}</div>}
+          {err && (
+            <div className="row-error">
+              {err}
+              {(() => {
+                const m = misplaced(r, projects);
+                const targets = m ? (m.target ? [m.target] : projects) : [];
+                return targets.map((p) => (
+                  <button key={p} type="button" className="link-btn row-error-action" onClick={() => moveRow(r, p)}>
+                    Move to {p}
+                  </button>
+                ));
+              })()}
+            </div>
+          )}
         </div>
         <div className="input-wrap note-cell">
           <input
