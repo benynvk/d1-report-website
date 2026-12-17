@@ -208,7 +208,7 @@ export async function upsert(input: {
   if (misplaced.length) {
     const code = (await getActiveProject()).code;
     throw badRequest(
-      `Not ${code} tasks - log them under their own project instead: ${misplaced.map((e) => e.href).join(', ')}`,
+      `These aren't ${code} tasks - add them under their own project: ${misplaced.map((e) => e.href).join(', ')}`,
     );
   }
   const titles = infos.map((info) => (info && info !== 'hidden' ? info.title : null));

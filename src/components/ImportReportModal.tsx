@@ -123,7 +123,7 @@ function rowError(r: RowState, config: ReportConfig | null, projects: string[]):
   if (elsewhere) {
     const main = config?.projectCode ?? 'D1';
     return elsewhere.label === 'another project'
-      ? `This task is not in ${main} on Teamwork - only ${main} tasks go here.`
+      ? `This isn't a ${main} task.`
       : `This is a ${elsewhere.label} task, not ${main}.`;
   }
   if (isLink(text)) {
