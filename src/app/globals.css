@@ -2048,13 +2048,13 @@ label {
 .member-cell-name .leave-chip {
   margin-left: 6px;
 }
-/* Another project's time on the Reports page: shown, never counted. */
-.report-tasks .other-project-line {
+/* Another project's tasks on the Reports page: listed muted, never counted. */
+.report-tasks .other-project-line,
+.report-tasks .other-project-line .task-name a {
   color: var(--muted);
-  font-size: 13px;
 }
 .other-project-line .project-chip {
-  margin-right: 2px;
+  margin-left: 8px;
 }
 .auto-chip {
   margin-left: 6px;
