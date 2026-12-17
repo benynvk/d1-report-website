@@ -62,6 +62,11 @@ export const members = d1.table(
     autoWip: boolean('autoWip').notNull().default(false),
     role: varchar('role').$type<MemberRole>().notNull().default('full_time'),
     position: varchar('position').$type<MemberPosition>().notNull().default('dev'),
+    /**
+     * Column A ("Team") of the member's WIP sheet row, e.g. "D1 + Visibl" —
+     * the projects they work on. Refreshed from the sheet (migrations/0003).
+     */
+    wipTeam: varchar('wipTeam'),
   },
   (t) => [
     uniqueIndex('IDX_0a26c707e06435d86a7b921504').on(t.projectId, t.email),
@@ -113,6 +118,12 @@ export const reportEntries = d1.table(
     inProgress: boolean('inProgress').notNull().default(false),
     /** % complete of an in-progress task (0-99), optional — migrations/0002. */
     progress: integer('progress'),
+    /**
+     * Another project the time went to (a name from the WIP sheet's Team
+     * column, e.g. "Visibl"); null = this project. Other-project tasks are
+     * kept for the WIP sheet but left out of every report — migrations/0003.
+     */
+    project: varchar('project'),
   },
   (t) => [index('IDX_5189040bf7e0f718524cafc9dd').on(t.reportId)],
 );

@@ -24,6 +24,21 @@ function LeaveBadge({ leave }: { leave?: Attendance }) {
 const sum = (r: DailyReport) => r.entries.reduce((s, e) => s + e.hours, 0);
 const round = (h: number) => Math.round(h * 100) / 100;
 
+/**
+ * Time on other projects, one muted line per project: it shows the day was
+ * full without counting toward any total. Hover lists the tasks.
+ */
+function otherProjectLines(r: DailyReport) {
+  const map = new Map<string, DailyReport['otherEntries']>();
+  for (const e of r.otherEntries) map.set(e.project!, [...(map.get(e.project!) ?? []), e]);
+  return [...map].map(([project, list]) => ({
+    project,
+    count: list.length,
+    hours: round(list.reduce((s, e) => s + e.hours, 0)),
+    titles: list.map((e) => `${e.hours ? `${round(e.hours)}h  ` : ''}${e.taskName || e.href}`).join('\n'),
+  }));
+}
+
 /** Quick ranges: [key, label, from, to]. Weeks start on Monday. */
 function presets(): { key: string; label: string; from: string; to: string }[] {
   const today = todayVN();
@@ -264,6 +279,15 @@ export default function ReportsPage() {
                               )}
                               {taskNote(e) && <span className="task-note">: {taskNote(e)}</span>}
                               {e.inProgress && <span className="wip-chip">{progressLabel(e)}</span>}
+                            </span>
+                          </li>
+                        ))}
+                        {otherProjectLines(r).map((o) => (
+                          <li key={o.project} className="other-project-line" title={o.titles}>
+                            <span className="task-hours">{o.hours > 0 ? formatHours(o.hours) : ''}</span>
+                            <span className="task-name">
+                              <span className="project-chip">{o.project}</span> {o.count} task{o.count === 1 ? '' : 's'}
+                              <span className="other-project-note"> · not counted</span>
                             </span>
                           </li>
                         ))}

@@ -7,7 +7,7 @@ import { Loading, Spinner } from './Spinner';
 import { Avatar } from './Avatar';
 import { ReportDateField } from './ReportDateField';
 import { CloseIcon } from './icons';
-import { addDays, formatDate, formatDayLong, formatHours, taskNote, todayVN } from '@/lib/format';
+import { addDays, formatDate, formatDayLong, formatHours, otherProjects, taskNote, todayVN } from '@/lib/format';
 import { WORK_NOTES } from '@/lib/work-notes';
 import type { DailyReport, Member, MemberRole, ReportConfig, WipSyncResult } from '@/lib/types';
 
@@ -28,6 +28,12 @@ interface RowState {
   /** Teamwork title for a link: undefined = not looked up, null = not found. */
   previewTitle?: string | null;
   previewLoading?: boolean;
+  /**
+   * Another project the time went to (e.g. "Visibl"); null = this project.
+   * Such a task is any text or link — it is kept for the WIP sheet and left
+   * out of every report.
+   */
+  project: string | null;
 }
 
 type BoardTask = { id: number; title: string; url: string; stage: string | null; priority: string | null };
@@ -45,8 +51,12 @@ const makeRow = (patch: Partial<RowState> = {}): RowState => ({
   hours: '',
   inProgress: false,
   progress: '',
+  project: null,
   ...patch,
 });
+
+/** The form always keeps one row of this project, even if blank (its table is the form's spine). */
+const withMainRow = (rows: RowState[]) => (rows.some((r) => !r.project) ? rows : [makeRow(), ...rows]);
 
 const isLink = (text: string) => /^https?:\/\//i.test(text.trim());
 const isBlank = (r: RowState) => !r.text.trim() && !r.note.trim() && !r.hours.trim();
@@ -80,6 +90,7 @@ function rowError(r: RowState, config: ReportConfig | null): string | null {
     if (!Number.isInteger(p) || p < 0 || p > 99) return 'Progress is 0-99% - untick In progress once it is done.';
   }
   const text = r.text.trim();
+  if (r.project) return text ? null : `Describe the ${r.project} task, or paste its link.`;
   if (!text) return 'Paste a Teamwork link, pick a task type, or describe the task.';
   if (isLink(text)) {
     return canonicalTeamworkLink(text, config?.taskUrlPrefix) ? null : 'Not a Teamwork task link (…/app/tasks/123).';
@@ -97,24 +108,38 @@ function rowToEntry(r: RowState, config: ReportConfig | null) {
   const progress = r.inProgress && r.progress.trim() ? Number(r.progress) : null;
   const note = r.note.trim();
   const text = r.text.trim();
+  const base = { hours, inProgress: r.inProgress, progress, project: r.project };
   if (isLink(text)) {
-    return { href: canonicalTeamworkLink(text, config?.taskUrlPrefix) ?? text, taskName: note, hours, inProgress: r.inProgress, progress };
+    return { ...base, href: canonicalTeamworkLink(text, config?.taskUrlPrefix) ?? text, taskName: note };
   }
+  // Another project's task is stored as typed (no task types there).
+  if (r.project) return { ...base, taskName: note ? `${text} - ${note}` : text };
   const allowed = config?.noUrlAllowedTasks ?? [];
   const type = taskTypeOf(text, allowed);
   // A known type keeps "<type> - <note>"; free text becomes "Other - <text>".
   const name = type ?? `${otherTypeOf(allowed) ?? 'Other'} - ${text}`;
-  return { taskName: note ? `${name} - ${note}` : name, hours, inProgress: r.inProgress, progress };
+  return { ...base, taskName: note ? `${name} - ${note}` : name };
 }
 
 /** The human-readable record kept as the report's raw text. */
 const entryLine = (e: ReturnType<typeof rowToEntry>) =>
-  `${'href' in e ? e.href : ''}${'href' in e && e.taskName ? ' - ' : ''}${e.taskName}: ${e.hours || 0}`;
+  `${e.project ? `[${e.project}] ` : ''}${'href' in e ? e.href : ''}${'href' in e && e.taskName ? ' - ' : ''}${e.taskName}: ${e.hours || 0}`;
 
-/** Saved entries back into rows (no-link tasks split into type + note). */
+/** Saved entries back into rows (no-link tasks split into type + note), other projects included. */
 function rowsFromReport(report: DailyReport, allowed: string[], keepHours: boolean): RowState[] {
-  return report.entries.map((e) => {
+  const all = [...report.entries, ...report.otherEntries].sort((a, b) => a.position - b.position);
+  return all.map((e) => {
     const hours = keepHours && e.hours ? String(e.hours) : '';
+    if (e.project) {
+      return makeRow({
+        project: e.project,
+        text: e.href ?? e.taskName,
+        note: e.href ? e.taskName : '',
+        hours,
+        inProgress: keepHours ? e.inProgress : false,
+        progress: keepHours && e.progress != null ? String(e.progress) : '',
+      });
+    }
     if (e.href) {
       return makeRow({
         text: e.href,
@@ -238,8 +263,9 @@ export function ImportReportModal({
         setHadLeave(!!leave);
         setLeaveHours(leave ? (leave.hours ?? 8) : null);
         const report = reports[0];
-        setExisting(!!report?.entries.length);
-        setRows(report?.entries.length ? rowsFromReport(report, config?.noUrlAllowedTasks ?? [], true) : [makeRow()]);
+        const saved = report ? rowsFromReport(report, config?.noUrlAllowedTasks ?? [], true) : [];
+        setExisting(saved.length > 0);
+        setRows(withMainRow(saved));
       })
       .catch(() => !cancelled && setRows([makeRow()]))
       .finally(() => !cancelled && setLoading(false));
@@ -252,15 +278,13 @@ export function ImportReportModal({
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const removeRow = (key: string) =>
     setRows((rs) => {
-      const next = rs.filter((r) => r.key !== key);
-      return next.length ? next : [makeRow()];
+      return withMainRow(rs.filter((r) => r.key !== key));
     });
 
   /** Adds filled rows (From Teamwork, Copy previous day); they take the place of blank rows. */
   const addRows = (added: RowState[]) =>
     setRows((rs) => {
-      const next = [...rs.filter((r) => !isBlank(r)), ...added];
-      return next.length ? next : [makeRow()];
+      return withMainRow([...rs.filter((r) => !isBlank(r)), ...added]);
     });
 
   /** A blank row the user is nudged back to instead of getting another one. */
@@ -273,11 +297,11 @@ export function ImportReportModal({
     nudgeTimer.current = setTimeout(() => setNudge(null), 2000);
   };
 
-  /** "+ Task" / Enter on the last row: one empty row at a time. */
-  const addTask = () => {
-    const blank = rows.find(isBlank);
+  /** "+ Task" / "+ Visibl task" / Enter on a section's last row: one empty row at a time per project. */
+  const addTask = (project: string | null = null) => {
+    const blank = rows.find((r) => isBlank(r) && r.project === project);
     if (blank) return nudgeTo(blank.key);
-    const fresh = makeRow();
+    const fresh = makeRow({ project });
     setRows((rs) => [...rs, fresh]);
     focusRow(fresh.key);
   };
@@ -302,7 +326,7 @@ export function ImportReportModal({
       .filter(Boolean);
     if (lines.length < 2) return;
     e.preventDefault();
-    const created = lines.map((text) => makeRow({ text }));
+    const created = lines.map((text) => makeRow({ text, project: r.project }));
     setRows((rs) => {
       const i = rs.findIndex((x) => x.key === r.key);
       const head = rs.slice(0, i);
@@ -310,19 +334,20 @@ export function ImportReportModal({
       const first = { ...created[0], key: r.key, note: r.note, hours: r.hours, inProgress: r.inProgress, progress: r.progress };
       return [...head, first, ...created.slice(1), ...tail];
     });
-    [{ ...created[0], key: r.key }, ...created.slice(1)].forEach((x) => resolvePreview(x.key, x.text));
+    if (!r.project) [{ ...created[0], key: r.key }, ...created.slice(1)].forEach((x) => resolvePreview(x.key, x.text));
   };
 
   const focusRow = (key: string) =>
     requestAnimationFrame(() => formRef.current?.querySelector<HTMLInputElement>(`[data-row="${key}"]`)?.focus());
 
-  /** Enter moves to the next row; on the last row it adds one (same rule as "+ Task"). */
+  /** Enter moves to the next row of the section; on its last row it adds one (same rule as "+ Task"). */
   const onRowKey = (r: RowState, e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter' || e.metaKey || e.ctrlKey) return;
     e.preventDefault();
-    const i = rows.findIndex((x) => x.key === r.key);
-    if (i === rows.length - 1) addTask();
-    else focusRow(rows[i + 1].key);
+    const section = rows.filter((x) => x.project === r.project);
+    const i = section.findIndex((x) => x.key === r.key);
+    if (i === section.length - 1) addTask(r.project);
+    else focusRow(section[i + 1].key);
   };
 
   const toggleBoard = async () => {
@@ -369,8 +394,9 @@ export function ImportReportModal({
         setError('No earlier report in the last month to copy.');
         return;
       }
-      const have = new Set(rows.map((r) => r.text.trim().toLowerCase()));
-      addRows(rowsFromReport(prev, config?.noUrlAllowedTasks ?? [], false).filter((r) => !have.has(r.text.trim().toLowerCase())));
+      const id = (r: RowState) => `${r.project ?? ''}|${r.text.trim().toLowerCase()}`;
+      const have = new Set(rows.map(id));
+      addRows(rowsFromReport(prev, config?.noUrlAllowedTasks ?? [], false).filter((r) => !have.has(id(r))));
       setOk(`Copied the tasks from ${formatDayLong(prev.date)} - fill in today's hours.`);
     } catch (e: any) {
       setError(e.message);
@@ -382,6 +408,7 @@ export function ImportReportModal({
   // ---------- Task-type suggestions (styled like the app's dropdowns) ----------
   const [suggest, setSuggest] = useState<{ key: string; index: number } | null>(null);
   const suggestionsFor = (r: RowState) => {
+    if (r.project) return []; // task types are this project's
     const q = r.text.trim().toLowerCase();
     const all = config?.noUrlAllowedTasks ?? [];
     if (all.some((t) => t.toLowerCase() === q)) return []; // already a type
@@ -460,9 +487,18 @@ export function ImportReportModal({
   const filled = rows.filter((r) => !isBlank(r));
   const errors = new Map(filled.map((r) => [r.key, rowError(r, config)]));
   const hasErrors = [...errors.values()].some(Boolean);
+  // The whole working day counts toward the hours check, other projects included.
   const totalHours = round(filled.reduce((s, r) => s + (parseFloat(r.hours) || 0), 0));
   const anyHours = filled.some((r) => r.hours.trim());
   const member = members.find((m) => m.id === memberId);
+  const mainCode = config?.projectCode ?? 'D1';
+  // The member's other projects (from the WIP sheet's Team column), plus any a saved report already uses.
+  const projects = [
+    ...new Set([...otherProjects(member?.wipTeam, mainCode), ...rows.flatMap((r) => (r.project ? [r.project] : []))]),
+  ];
+  const hoursOf = (project: string | null) =>
+    round(filled.filter((r) => r.project === project).reduce((s, r) => s + (parseFloat(r.hours) || 0), 0));
+  const otherHours = round(totalHours - hoursOf(null));
   const baseThreshold = member ? HOUR_THRESHOLD[member.role] : undefined;
   // Leave counts toward the day: full-time 7h - 4h leave = 3h still expected.
   const threshold = baseThreshold != null ? Math.max(0, baseThreshold - (leaveHours ?? 0)) : undefined;
@@ -498,10 +534,11 @@ export function ImportReportModal({
         } else if (filled.length) {
           const entries = filled.map((r) => rowToEntry(r, config));
           const report = await api.importReport({ memberId, date, text: entries.map(entryLine).join('\n'), entries });
-          const total = report.entries.reduce((s, e) => s + e.hours, 0);
+          const saved = [...report.entries, ...report.otherEntries];
+          const total = saved.reduce((s, e) => s + e.hours, 0);
           result = {
             message:
-              `Saved ${report.entries.length} task${report.entries.length === 1 ? '' : 's'}` +
+              `Saved ${saved.length} task${saved.length === 1 ? '' : 's'}` +
               (total ? ` (${formatHours(total)})` : '') +
               (leaveHours ? ` + ${leaveHours}h leave` : '') +
               ` for ${who} on ${formatDate(date)}.` +
@@ -535,6 +572,168 @@ export function ImportReportModal({
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose, submit]);
+
+  /** One task row (this project's table and each other project's section share it). */
+  const renderRow = (r: RowState) => {
+    const err = errors.get(r.key);
+    const link = isLink(r.text);
+    return (
+      <div key={r.key} className={`task-row${err ? ' has-error' : ''}${nudge === r.key ? ' nudge' : ''}`}>
+        <div className="task-cell">
+          {link && r.previewTitle ? (
+            <div className="link-preview">
+              <a href={r.text} target="_blank" rel="noreferrer" className="link-preview-title" title={`${r.previewTitle}\n${r.text}`}>
+                {r.previewTitle}
+              </a>
+              <button
+                type="button"
+                className="icon-only"
+                onClick={() => {
+                  updateRow(r.key, { text: '', previewTitle: undefined });
+                  focusRow(r.key);
+                }}
+                title="Change"
+                aria-label="Change task"
+              >
+                <CloseIcon />
+              </button>
+            </div>
+          ) : (
+            <div className="input-wrap">
+              <input
+                data-row={r.key}
+                value={r.text}
+                role="combobox"
+                aria-expanded={menuOpen(r)}
+                aria-autocomplete="list"
+                // Not while nudging: the menu would cover the highlighted row.
+                onFocus={() => nudge !== r.key && setSuggest({ key: r.key, index: 0 })}
+                onChange={(e) => {
+                  updateRow(r.key, { text: e.target.value, previewTitle: undefined });
+                  setSuggest({ key: r.key, index: 0 });
+                }}
+                onBlur={(e) => {
+                  setSuggest(null);
+                  // Our Teamwork token only sees this project's tasks.
+                  if (!r.project) resolvePreview(r.key, e.target.value);
+                }}
+                onPaste={(e) => onPasteTask(r, e)}
+                onKeyDown={(e) => onTaskKey(r, e)}
+                placeholder={r.project ? `Describe the ${r.project} task, or paste its link` : 'Paste a Teamwork link, or type a task'}
+              />
+              {r.previewLoading && <Spinner sm />}
+              {menuOpen(r) && (
+                <div className="select-menu" role="listbox">
+                  {suggestionsFor(r).map((t, i) => (
+                    <div
+                      key={t}
+                      role="option"
+                      aria-selected={i === suggest?.index}
+                      className={`select-opt${i === suggest?.index ? ' active' : ''}`}
+                      // mousedown, not click: keeps focus so blur doesn't close the menu first
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        chooseType(r.key, t);
+                      }}
+                      onMouseEnter={() => setSuggest({ key: r.key, index: i })}
+                    >
+                      {t}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {err && <div className="row-error">{err}</div>}
+        </div>
+        <div className="input-wrap note-cell">
+          <input
+            value={r.note}
+            role="combobox"
+            aria-expanded={noteMenuOpen(r)}
+            aria-autocomplete="list"
+            onFocus={() => setNoteSuggest({ key: r.key, index: 0 })}
+            onChange={(e) => {
+              updateRow(r.key, { note: e.target.value });
+              setNoteSuggest({ key: r.key, index: 0 });
+            }}
+            onBlur={() => setNoteSuggest(null)}
+            onKeyDown={(e) => onNoteKey(r, e)}
+            placeholder="e.g. finished login API, writing tests"
+          />
+          {noteMenuOpen(r) && (
+            <div className="select-menu note-menu" role="listbox">
+              {noteSuggestionsFor(r).map(({ note: n, used }, i) => (
+                <div
+                  key={n}
+                  role="option"
+                  aria-selected={i === noteSuggest?.index}
+                  title={used ? 'Already used on another task' : undefined}
+                  className={`select-opt${i === noteSuggest?.index ? ' active' : ''}${used ? ' note-used' : ''}`}
+                  // mousedown, not click: keeps focus so blur doesn't close the menu first
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    chooseNote(r.key, n);
+                  }}
+                  onMouseEnter={() => setNoteSuggest({ key: r.key, index: i })}
+                >
+                  {n}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <input
+          type="number"
+          step="0.5"
+          min="0"
+          inputMode="decimal"
+          placeholder="-"
+          value={r.hours}
+          onChange={(e) => updateRow(r.key, { hours: e.target.value })}
+          onKeyDown={(e) => onRowKey(r, e)}
+          className="r"
+        />
+        <div className="progress-cell">
+          <input
+            type="checkbox"
+            checked={r.inProgress}
+            onChange={(e) => updateRow(r.key, { inProgress: e.target.checked, progress: '' })}
+            title="Not finished on this day"
+            aria-label="In progress"
+          />
+          {!r.inProgress && <span className="progress-label">In progress</span>}
+          {r.inProgress && (
+            <div className="progress-input">
+              <input
+                type="number"
+                min="0"
+                max="99"
+                step="5"
+                inputMode="numeric"
+                placeholder="-"
+                value={r.progress}
+                onChange={(e) => updateRow(r.key, { progress: e.target.value })}
+                onKeyDown={(e) => onRowKey(r, e)}
+                aria-label="% complete"
+                title="% complete (optional)"
+              />
+              <span>%</span>
+            </div>
+          )}
+        </div>
+        <button
+          className="icon-only danger"
+          onClick={() => removeRow(r.key)}
+          title="Remove"
+          aria-label="Remove task"
+          disabled={!r.project && rows.length === 1 && isBlank(r)}
+        >
+          <CloseIcon />
+        </button>
+      </div>
+    );
+  };
 
   return (
     <div
@@ -606,6 +805,14 @@ export function ImportReportModal({
         ) : (
           <>
             <div className="task-rows">
+              {/* With another project's tasks below, this table is labelled too so the two read alike. */}
+              {rows.some((r) => r.project) && (
+                <div className="task-project-head">
+                  <span className="project-chip project-chip-main hint" data-hint={`${mainCode} tasks: counted in ${mainCode} reports.`}>
+                    {mainCode}
+                  </span>
+                </div>
+              )}
               <div className="task-row task-row-head">
                 <span>Task</span>
                 <span>Detail</span>
@@ -615,171 +822,39 @@ export function ImportReportModal({
                 </span>
                 <span />
               </div>
-              {rows.map((r) => {
-                const err = errors.get(r.key);
-                const link = isLink(r.text);
-                return (
-                  <div key={r.key} className={`task-row${err ? ' has-error' : ''}${nudge === r.key ? ' nudge' : ''}`}>
-                    <div className="task-cell">
-                      {link && r.previewTitle ? (
-                        <div className="link-preview">
-                          <a href={r.text} target="_blank" rel="noreferrer" className="link-preview-title" title={`${r.previewTitle}\n${r.text}`}>
-                            {r.previewTitle}
-                          </a>
-                          <button
-                            type="button"
-                            className="icon-only"
-                            onClick={() => {
-                              updateRow(r.key, { text: '', previewTitle: undefined });
-                              focusRow(r.key);
-                            }}
-                            title="Change"
-                            aria-label="Change task"
-                          >
-                            <CloseIcon />
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="input-wrap">
-                          <input
-                            data-row={r.key}
-                            value={r.text}
-                            role="combobox"
-                            aria-expanded={menuOpen(r)}
-                            aria-autocomplete="list"
-                            // Not while nudging: the menu would cover the highlighted row.
-                            onFocus={() => nudge !== r.key && setSuggest({ key: r.key, index: 0 })}
-                            onChange={(e) => {
-                              updateRow(r.key, { text: e.target.value, previewTitle: undefined });
-                              setSuggest({ key: r.key, index: 0 });
-                            }}
-                            onBlur={(e) => {
-                              setSuggest(null);
-                              resolvePreview(r.key, e.target.value);
-                            }}
-                            onPaste={(e) => onPasteTask(r, e)}
-                            onKeyDown={(e) => onTaskKey(r, e)}
-                            placeholder="Paste a Teamwork link, or type a task"
-                          />
-                          {r.previewLoading && <Spinner sm />}
-                          {menuOpen(r) && (
-                            <div className="select-menu" role="listbox">
-                              {suggestionsFor(r).map((t, i) => (
-                                <div
-                                  key={t}
-                                  role="option"
-                                  aria-selected={i === suggest?.index}
-                                  className={`select-opt${i === suggest?.index ? ' active' : ''}`}
-                                  // mousedown, not click: keeps focus so blur doesn't close the menu first
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    chooseType(r.key, t);
-                                  }}
-                                  onMouseEnter={() => setSuggest({ key: r.key, index: i })}
-                                >
-                                  {t}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                      {err && <div className="row-error">{err}</div>}
-                    </div>
-                    <div className="input-wrap note-cell">
-                      <input
-                        value={r.note}
-                        role="combobox"
-                        aria-expanded={noteMenuOpen(r)}
-                        aria-autocomplete="list"
-                        onFocus={() => setNoteSuggest({ key: r.key, index: 0 })}
-                        onChange={(e) => {
-                          updateRow(r.key, { note: e.target.value });
-                          setNoteSuggest({ key: r.key, index: 0 });
-                        }}
-                        onBlur={() => setNoteSuggest(null)}
-                        onKeyDown={(e) => onNoteKey(r, e)}
-                        placeholder="e.g. finished login API, writing tests"
-                      />
-                      {noteMenuOpen(r) && (
-                        <div className="select-menu note-menu" role="listbox">
-                          {noteSuggestionsFor(r).map(({ note: n, used }, i) => (
-                            <div
-                              key={n}
-                              role="option"
-                              aria-selected={i === noteSuggest?.index}
-                              title={used ? 'Already used on another task' : undefined}
-                              className={`select-opt${i === noteSuggest?.index ? ' active' : ''}${used ? ' note-used' : ''}`}
-                              // mousedown, not click: keeps focus so blur doesn't close the menu first
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                chooseNote(r.key, n);
-                              }}
-                              onMouseEnter={() => setNoteSuggest({ key: r.key, index: i })}
-                            >
-                              {n}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      inputMode="decimal"
-                      placeholder="-"
-                      value={r.hours}
-                      onChange={(e) => updateRow(r.key, { hours: e.target.value })}
-                      onKeyDown={(e) => onRowKey(r, e)}
-                      className="r"
-                    />
-                    <div className="progress-cell">
-                      <input
-                        type="checkbox"
-                        checked={r.inProgress}
-                        onChange={(e) => updateRow(r.key, { inProgress: e.target.checked, progress: '' })}
-                        title="Not finished on this day"
-                        aria-label="In progress"
-                      />
-                      {!r.inProgress && <span className="progress-label">In progress</span>}
-                      {r.inProgress && (
-                        <div className="progress-input">
-                          <input
-                            type="number"
-                            min="0"
-                            max="99"
-                            step="5"
-                            inputMode="numeric"
-                            placeholder="-"
-                            value={r.progress}
-                            onChange={(e) => updateRow(r.key, { progress: e.target.value })}
-                            onKeyDown={(e) => onRowKey(r, e)}
-                            aria-label="% complete"
-                            title="% complete (optional)"
-                          />
-                          <span>%</span>
-                        </div>
-                      )}
-                    </div>
-                    <button
-                      className="icon-only danger"
-                      onClick={() => removeRow(r.key)}
-                      title="Remove"
-                      aria-label="Remove task"
-                      disabled={rows.length === 1 && isBlank(r)}
-                    >
-                      <CloseIcon />
-                    </button>
-                  </div>
-                );
-              })}
+              {rows.filter((r) => !r.project).map(renderRow)}
             </div>
 
+            {projects
+              .filter((p) => rows.some((r) => r.project === p))
+              .map((p) => (
+                <div key={p} className="task-rows task-rows-other">
+                  <div className="task-project-head">
+                    <span
+                      className="project-chip hint"
+                      data-hint={`${p} tasks go to the WIP sheet, but are not counted in ${mainCode} reports.`}
+                    >
+                      {p}
+                    </span>
+                  </div>
+                  {rows.filter((r) => r.project === p).map(renderRow)}
+                </div>
+              ))}
+
             <div className="task-tools">
-              <button className="btn ghost sm" onClick={addTask}>
+              <button className="btn ghost sm" onClick={() => addTask()}>
                 + Task
               </button>
+              {projects.map((p) => (
+                <button
+                  key={p}
+                  className="btn ghost sm"
+                  onClick={() => addTask(p)}
+                  title={`Time on ${p}: written to the WIP sheet, not counted in ${mainCode} reports`}
+                >
+                  + {p} task
+                </button>
+              ))}
               <button ref={boardBtnRef} className={`btn ghost sm${boardOpen ? ' on' : ''}`} onClick={toggleBoard}>
                 From Teamwork
               </button>
@@ -822,6 +897,12 @@ export function ImportReportModal({
             {!fullDayOff && memberId && (
               <>
                 <strong>{formatHours(totalHours) === '-' ? '0h' : formatHours(totalHours)}</strong>
+                {otherHours > 0 && (
+                  <span className="muted">
+                    ({mainCode} {hoursOf(null)}h
+                    {projects.filter((p) => hoursOf(p) > 0).map((p) => ` · ${p} ${hoursOf(p)}h`)})
+                  </span>
+                )}
                 {!anyHours ? (
                   <span className="muted">No hours yet.</span>
                 ) : threshold != null && totalHours < threshold ? (

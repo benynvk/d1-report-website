@@ -13,6 +13,7 @@ import {
   eveningFromMorning,
   historyWindow,
   makeUnique,
+  ownLines,
   normalizeCell,
   parseCell,
   pickTasks,
@@ -278,5 +279,24 @@ describe('cellSegments', () => {
   });
   it('uses a whole-cell hyperlink', () => {
     expect(cellSegments({ formattedValue: 'Task', hyperlink: 'https://x/2' })).toEqual([{ text: 'Task', url: 'https://x/2' }]);
+  });
+});
+
+describe('ownLines', () => {
+  const cell = (text: string) => parseCell({ formattedValue: text });
+
+  it('keeps only this project\'s block of a multi-project cell', () => {
+    const lines = ownLines(cell('D1:\n- Task A\n- Weekly meeting\n\nVisibl:\n- Fix feedback tickets'), 'D1', ['Visibl']);
+    expect(cellText(eveningFromMorning(lines))).toBe('Task A => In progress\nWeekly meeting => In progress');
+  });
+
+  it('lines before any heading are this project\'s; other blocks may come first', () => {
+    const lines = ownLines(cell('- Task A\nVisibl:\n- Ticket 1\nd1:\n- Task B'), 'D1', ['Visibl']);
+    expect(lines.map((l) => l.display)).toEqual(['Task A', 'Task B']);
+  });
+
+  it('only the member\'s project names are headings', () => {
+    expect(ownLines(cell('Notes:\n- Task A'), 'D1', ['Visibl']).map((l) => l.display)).toEqual(['Notes:', 'Task A']);
+    expect(ownLines(cell('Visibl:\n- Ticket 1'), 'D1', [])).toHaveLength(2); // single-project member: untouched
   });
 });

@@ -80,3 +80,15 @@ export function formatDayLong(iso: string): string {
   const wd = d.toLocaleString('en-US', { weekday: 'short', timeZone: 'UTC' });
   return `${wd}, ${formatDate(iso)}`;
 }
+
+/**
+ * The other projects a member works on, from their WIP team ("D1 + Ivy +
+ * Songtradr" with main "D1" -> ["Ivy", "Songtradr"]).
+ */
+export function otherProjects(wipTeam: string | null | undefined, main: string | null | undefined): string[] {
+  const own = (main ?? '').trim().toLowerCase();
+  return (wipTeam ?? '')
+    .split('+')
+    .map((p) => p.trim())
+    .filter((p) => p && p.toLowerCase() !== own);
+}

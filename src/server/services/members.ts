@@ -139,6 +139,11 @@ export async function update(id: string, data: MemberInput): Promise<Member> {
   return findOne(id);
 }
 
+/** The member's WIP team, as read from the sheet (see wip.refreshTeams). */
+export async function setWipTeam(id: string, wipTeam: string | null): Promise<void> {
+  await db().update(members).set({ wipTeam }).where(eq(members.id, id));
+}
+
 /** Reports and attendance cascade-delete via their FKs. */
 export async function remove(id: string): Promise<void> {
   await findOne(id);

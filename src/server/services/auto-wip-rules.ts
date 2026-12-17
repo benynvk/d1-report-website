@@ -140,6 +140,27 @@ export function makeUnique(lines: CellLine[], history: Set<string>, filler: stri
   return { lines: renderLines(lines), change: 'still-duplicate' };
 }
 
+// ---------- Multi-project cells ----------
+
+/**
+ * This project's lines of a cell. Staff on several projects write it in
+ * blocks under "<Project>:" headings ("D1:\n- ...\n\nVisibl:\n- ...");
+ * auto-WIP's scope is this project, so only its block is kept — lines before
+ * any heading count as its own. Only `main` / `others` (the member's
+ * projects) are headings, so a task line ending in ":" stays a task.
+ */
+export function ownLines(lines: CellLine[], main: string, others: string[]): CellLine[] {
+  if (!others.length) return lines;
+  const names = [main, ...others].map((n) => n.trim().toLowerCase());
+  let mine = true;
+  return lines.filter((l) => {
+    const heading = !l.url && !l.suffix ? l.display.trim().replace(/\s*:$/, '').trim().toLowerCase() : null;
+    if (heading == null || !names.includes(heading)) return mine;
+    mine = heading === names[0];
+    return false;
+  });
+}
+
 // ---------- Morning -> evening ----------
 
 const EVENING_STATUS = ' => In progress';

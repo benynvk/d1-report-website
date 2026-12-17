@@ -14,6 +14,7 @@ import {
   historyWindow,
   makeUnique,
   nextProgress,
+  ownLines,
   normalizeCell,
   parseCell,
   pickTasks,
@@ -22,6 +23,8 @@ import {
   splitSuffix,
   workNotes,
 } from './auto-wip-rules';
+import { otherProjects } from '../../lib/format';
+import { getActiveProject } from './projects';
 import * as members from './members';
 import * as reports from './reports';
 import * as teamwork from './teamwork';
@@ -69,12 +72,18 @@ interface RunOptions {
 class Run {
   readonly session = new wip.SheetSession();
   #board?: Promise<BoardTask[]>;
+  #main?: Promise<string>;
   #morningCells = new Map<string, Promise<Map<string, SheetCell>>>();
 
   constructor(readonly opts: RunOptions) {}
 
   board(): Promise<BoardTask[]> {
     return (this.#board ??= teamwork.listBoardTasks());
+  }
+
+  /** This project's name in the sheet's Team column ("D1"). */
+  main(): Promise<string> {
+    return (this.#main ??= getActiveProject().then((p) => p.code));
   }
 
   morningCells(date: string) {
@@ -142,7 +151,13 @@ async function fillDay(
       let lines: CellLine[] = [];
       let source: AutoWipItem['source'];
       if (column === 'evening') {
-        const morning = parseCell((await run.morningCells(date)).get(member.wipName.trim().toLowerCase()));
+        // Auto-WIP's scope is this project: of a "D1:" / "Visibl:" cell, only the D1 block carries over.
+        const main = await run.main();
+        const morning = ownLines(
+          parseCell((await run.morningCells(date)).get(member.wipName.trim().toLowerCase())),
+          main,
+          otherProjects(member.wipTeam, main),
+        );
         if (morning.length) {
           lines = eveningFromMorning(morning);
           source = 'morning';
@@ -229,6 +244,10 @@ export async function evening(date?: string, opts: RunOptions = { skipLeave: tru
 export async function morning(date?: string, opts: RunOptions = { skipLeave: true }, targets?: Member[]) {
   const run = new Run(opts);
   const today = date ?? todayLocal(config.tzOffset);
+  // The daily job also keeps everyone's projects in step with the sheet's Team column.
+  if (!opts.dryRun && !targets) {
+    await wip.refreshTeams(today, run.session).catch((err) => console.warn(`Auto WIP: teams not refreshed: ${err}`));
+  }
   const list = targets ?? (await autoMembers());
   if (!list.length) return { date: today, items: [] as AutoWipItem[] };
   const items: AutoWipItem[] = [];

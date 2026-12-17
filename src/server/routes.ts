@@ -33,7 +33,6 @@ api.get('/health', () => send({ status: 'ok', time: new Date().toISOString() }))
 
 // ---------- Projects ----------
 
-api.get('/projects/active', async () => send(projects.publicProject(await projects.getActiveProject())));
 api.get('/projects', async () => send((await projects.findAll()).map(projects.publicProject)));
 api.get('/projects/:id', async (c) => send(projects.publicProject(await projects.findOne(c.req.param('id')))));
 api.patch('/projects/:id', async (c) => {
@@ -149,10 +148,6 @@ api.get('/reports', async (c) => {
 });
 api.get('/reports/config', async () => send(await reports.reportConfig()));
 api.get('/reports/resolve-title', async (c) => send({ title: await teamwork.resolveTitle(query(c, 'url') ?? null) }));
-api.post('/reports/preview', async (c) => {
-  const { text } = await body(c, z.object({ text: z.string().optional() }));
-  return send(await reports.preview(text ?? ''));
-});
 api.post('/reports/import', async (c) => {
   const dto = await body(
     c,
@@ -172,6 +167,8 @@ api.post('/reports/import', async (c) => {
             inProgress: z.boolean().optional(),
             /** % complete of an in-progress task; a finished task is just not in progress. */
             progress: z.number().int().min(0).max(99).nullish(),
+            /** Another project the time went to (from the member's WIP team); null = this one. */
+            project: z.string().trim().max(60).nullish(),
           }),
         )
         .optional(),

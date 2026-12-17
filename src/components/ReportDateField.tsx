@@ -41,7 +41,11 @@ export function ReportDateField({
       .then(([reports, attendance]) => {
         if (cancelled) return;
         const hours = new Map<string, number>();
-        for (const r of reports) hours.set(r.date, (hours.get(r.date) ?? 0) + r.entries.reduce((s, e) => s + e.hours, 0));
+        // A full day is the whole working day, other projects' time included (as in the form's total).
+        for (const r of reports) {
+          const day = [...r.entries, ...r.otherEntries].reduce((s, e) => s + e.hours, 0);
+          hours.set(r.date, (hours.get(r.date) ?? 0) + day);
+        }
         setHoursByDate(hours);
         setLeaveByDate(new Map(attendance.filter((a) => a.status === 'holiday').map((a) => [a.date, a.hours])));
       })

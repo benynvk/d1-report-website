@@ -2048,6 +2048,17 @@ label {
 .member-cell-name .leave-chip {
   margin-left: 6px;
 }
+/* Another project's time on the Reports page: shown, never counted. */
+.report-tasks .other-project-line {
+  color: var(--muted);
+  font-size: 13px;
+}
+.other-project-line .project-chip {
+  margin-right: 2px;
+}
+.other-project-note {
+  font-size: 12px;
+}
 .auto-chip {
   margin-left: 6px;
   padding: 1px 6px;
@@ -2432,6 +2443,79 @@ label {
 }
 .task-row .icon-only {
   margin-top: 4px;
+}
+/* Another project's tasks in the report form: their own box under the main table. */
+.task-rows-other {
+  margin-top: 10px;
+  border-style: dashed;
+}
+/* A project's name as a pill (report form sections, Reports page). */
+.project-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+.task-project-head {
+  padding: 6px 10px 0;
+}
+/* The chip sits right above its rows: no rule between them. */
+.task-project-head + .task-row {
+  border-top: 0;
+}
+.task-project-head .project-chip {
+  cursor: help;
+  /* The section's label: a filled pill, clearly above the rows. */
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border-color: transparent;
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 20%, transparent);
+}
+/* This project's chip: solid primary, like the main buttons (others stay neutral). */
+.task-project-head .project-chip-main {
+  color: var(--btn-primary-text);
+  background: var(--btn-primary-bg);
+}
+/* Under its chip the column header loses its rounded "top of the box" look. */
+.task-project-head + .task-row-head {
+  border-radius: 0;
+  margin-top: 6px;
+}
+/* Instant hover hint (a native title only shows after a delay): <span class="hint" data-hint="..."> */
+.hint {
+  position: relative;
+}
+.hint::after {
+  content: attr(data-hint);
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  width: max-content;
+  max-width: 320px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: normal;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+.hint:hover::after {
+  opacity: 1;
 }
 .task-tools {
   display: flex;

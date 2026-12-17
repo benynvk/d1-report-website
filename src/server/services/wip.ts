@@ -699,37 +699,72 @@ export async function syncReport(
   if (tasks.length === 0) return { updated: false, skipped: 'the report has no tasks' };
 
   const column = wipColumnFor(report.date);
-  // A linked task's note ("finished login API, writing tests") is what was
-  // actually done — it goes right after the title.
-  const noteOf = (e: ReportEntry) => taskNote(e);
-  const lines: RichLine[] = tasks.map((e) => ({
+  const line = (e: ReportEntry, bullet: boolean): RichLine => ({
     // An "Other" task shows just its note: "Other - Check DNS records" -> "Check DNS records".
     display:
       e.resolvedTitle?.trim() ||
       (e.href ? '' : e.taskName?.trim().replace(/^other\s+-\s+/i, '')) ||
+      // Another project's link has no Teamwork title: its note names it, else the link does.
       e.taskName?.trim() ||
       e.href?.trim() ||
       'Task',
     url: e.href,
-    prefix: tasks.length > 1 ? '- ' : undefined, // a lone task reads better unbulleted
+    prefix: bullet ? '- ' : undefined,
     suffix:
-      (noteOf(e) ? `: ${noteOf(e)}` : '') +
+      // A linked task's note ("finished login API, writing tests") is what was
+      // actually done — it goes right after the title.
+      (taskNote(e) ? `: ${taskNote(e)}` : '') +
       (column === 'evening'
         ? `${e.hours ? ` (${Math.round(e.hours * 100) / 100}h)` : ''}` +
-          // Only Teamwork tasks get a status — a meeting is nothing you finish.
-          (e.href
+          // Only real tasks get a status — a meeting is nothing you finish.
+          (e.href || e.project
             ? ` => ${e.inProgress ? `In progress${e.progress != null ? ` (${e.progress}%)` : ''}` : 'Done'}`
             : '')
         : ''),
-  }));
+  });
+
+  const own = tasks.filter((e) => !e.project);
+  const others = tasks.filter((e) => e.project);
+  let lines: RichLine[];
+  if (!others.length) {
+    lines = own.map((e) => line(e, own.length > 1)); // a lone task reads better unbulleted
+  } else {
+    // Several projects: one block per project under a "<name>:" heading, this
+    // project first — the way multi-project staff write their cell by hand.
+    const blocks = new Map<string, ReportEntry[]>([[(await getActiveProject()).code, own]]);
+    for (const e of others) blocks.set(e.project!, [...(blocks.get(e.project!) ?? []), e]);
+    lines = [...blocks]
+      .filter(([, list]) => list.length)
+      .flatMap(([name, list], i) => [
+        ...(i ? [{ display: '' }] : []),
+        { display: `${name}:` },
+        ...list.map((e) => line(e, true)),
+      ]);
+  }
 
   try {
     await writeRichLines(report.date, member, column, lines);
-    return { updated: true, column, date: report.date, taskCount: lines.length };
+    return { updated: true, column, date: report.date, taskCount: tasks.length };
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
     console.warn(`syncReport failed for ${member.name} (${column} ${report.date}): ${error}`);
     return { updated: false, column, date: report.date, error };
+  }
+}
+
+/**
+ * Copies each member's "Team" (column A of their row, e.g. "D1 + Visibl")
+ * from a day's tab to `members.wipTeam` — the projects their report form
+ * offers. A member with no row that day keeps what they had.
+ */
+export async function refreshTeams(dateIso: string, session = new SheetSession()): Promise<void> {
+  const values = await session.values(dateIso);
+  const teamOf = new Map(
+    extractDataRows(values).map((row) => [(row[1] ?? '').trim().toLowerCase(), (row[0] ?? '').trim()]),
+  );
+  for (const m of await members.findAll()) {
+    const team = m.wipName ? teamOf.get(m.wipName.trim().toLowerCase()) : undefined;
+    if (team !== undefined && team !== (m.wipTeam ?? '')) await members.setWipTeam(m.id, team || null);
   }
 }
 

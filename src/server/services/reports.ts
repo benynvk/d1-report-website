@@ -8,7 +8,7 @@ import { parseReport, type ParsedEntry } from '../parser';
 import { entriesFromLines, splitSuffix, type CellLine } from './auto-wip-rules';
 import { sameText } from '../../lib/format';
 import * as members from './members';
-import { getActiveProjectId } from './projects';
+import { getActiveProject, getActiveProjectId } from './projects';
 import * as taskTypes from './task-types';
 import * as teamwork from './teamwork';
 import * as wip from './wip';
@@ -22,12 +22,18 @@ export type MemberRef = Omit<Member, 'avatarUrl' | 'createdAt'> & { createdAt: s
  * A report as the API returns it: with its member and ordered entries.
  * `rawText` is stored but not returned — nothing reads it back. Timestamps
  * are ISO strings (the JSON is built by Postgres, see `loadJson`).
+ *
+ * `entries` are this project's tasks only — what every report, total and
+ * summary counts. Time a member spent on another project (see the
+ * `project` column) comes apart in `otherEntries`, so nothing counts it by
+ * accident; only the report form and the WIP sheet mirror read it.
  */
 export type DailyReport = Omit<DailyReportRow, 'memberId' | 'rawText' | 'createdAt' | 'updatedAt'> & {
   createdAt: string;
   updatedAt: string;
   member: MemberRef;
   entries: Omit<ReportEntry, 'reportId'>[];
+  otherEntries: Omit<ReportEntry, 'reportId'>[];
 };
 
 /** A task plus what the text format can't carry. */
@@ -35,6 +41,8 @@ export interface UpsertEntry extends ParsedEntry {
   inProgress?: boolean;
   /** % complete when in progress (0-99). */
   progress?: number | null;
+  /** Another project's task (a name from the member's WIP team); null = this project. */
+  project?: string | null;
 }
 
 export interface ListFilters {
@@ -65,6 +73,11 @@ function isValidTask(entry: ParsedEntry, allowed: Set<string>): boolean {
 
 const ISO = sql.raw(`'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`);
 
+/** One report entry `e` as JSON (see loadJson). */
+const entryJson = sql.raw(`json_build_object(
+  'id', e.id, 'taskName', e."taskName", 'hours', e.hours, 'href', e.href, 'position', e.position,
+  'resolvedTitle', e."resolvedTitle", 'inProgress', e."inProgress", 'progress', e.progress, 'project', e.project)`);
+
 /**
  * Reports matching `where` (written against aliases r = daily_reports,
  * m = members), newest first, as one JSON array string built by Postgres.
@@ -84,12 +97,13 @@ async function loadJson(where: SQL): Promise<string> {
             'id', m.id, 'name', m.name, 'email', m.email, 'chatUserId', m."chatUserId",
             'createdAt', to_char(m."createdAt", ${ISO}), 'projectId', m.project_id,
             'wipName', m."wipName", 'teamworkEmail', m."teamworkEmail", 'autoWip', m."autoWip", 'role', m.role,
-            'position', m.position),
+            'position', m.position, 'wipTeam', m."wipTeam"),
           'entries', coalesce((
-            select json_agg(json_build_object(
-              'id', e.id, 'taskName', e."taskName", 'hours', e.hours, 'href', e.href, 'position', e.position,
-              'resolvedTitle', e."resolvedTitle", 'inProgress', e."inProgress", 'progress', e.progress) order by e.position)
-            from ${reportEntries} e where e.report_id = r.id), '[]'::json)
+            select json_agg(${entryJson} order by e.position)
+            from ${reportEntries} e where e.report_id = r.id and e.project is null), '[]'::json),
+          'otherEntries', coalesce((
+            select json_agg(${entryJson} order by e.position)
+            from ${reportEntries} e where e.report_id = r.id and e.project is not null), '[]'::json)
         ) as report
       from ${dailyReports} r join ${schema.members} m on m.id = r.member_id
       where ${where}
@@ -139,30 +153,15 @@ export async function remove(id: string): Promise<void> {
   await db().delete(dailyReports).where(eq(dailyReports.id, id));
 }
 
-/** Parse + validate without saving (drives the import UI). */
-export async function preview(text: string) {
-  const parsed = parseReport(text ?? '');
-  const [allowed, titles] = await Promise.all([
-    taskTypes.getAllowedSet(),
-    teamwork.resolveMany(parsed.entries.map((e) => e.href)),
-  ]);
-  const entries = parsed.entries.map((e, i) => ({
-    ...e,
-    resolvedTitle: titles[i] ?? null,
-    valid: isValidTask(e, allowed),
-  }));
-  return {
-    entries,
-    ignored: parsed.ignored,
-    totalHours: parsed.totalHours,
-    invalid: entries.filter((e) => !e.valid).map((e) => e.taskName),
-  };
-}
-
 /** Validation rules exposed to the client. */
 export async function reportConfig() {
-  const types = await taskTypes.findAll();
-  return { taskUrlPrefix: config.taskUrlPrefix, noUrlAllowedTasks: types.map((t) => t.label) };
+  const [types, project] = await Promise.all([taskTypes.findAll(), getActiveProject()]);
+  return {
+    taskUrlPrefix: config.taskUrlPrefix,
+    noUrlAllowedTasks: types.map((t) => t.label),
+    /** This project's name in the WIP sheet's Team column ("D1"). */
+    projectCode: project.code,
+  };
 }
 
 /**
@@ -180,15 +179,21 @@ export async function upsert(input: {
   entries?: UpsertEntry[];
 }): Promise<DailyReport> {
   if (!isIsoDate(input.date)) throw badRequest(`Invalid date: ${input.date}`);
-  const entries: UpsertEntry[] = (input.entries ?? parseReport(input.rawText).entries).map((e) => ({
+  const given: UpsertEntry[] = input.entries ?? parseReport(input.rawText).entries;
+  const entries: UpsertEntry[] = given.map((e) => ({
     ...e,
     href: teamwork.canonicalTaskUrl(e.href),
+    project: e.project?.trim() || null,
   }));
   if (entries.length === 0) throw badRequest('No task lines detected');
+  if (entries.some((e) => e.project && !e.taskName.trim() && !e.href)) {
+    throw badRequest('Every task of another project needs a name or a link');
+  }
 
   const types = await taskTypes.findAll();
   const allowed = new Set(types.map((t) => t.label.trim().toLowerCase()));
-  const invalid = entries.filter((e) => !isValidTask(e, allowed)).map((e) => e.taskName);
+  // Another project's task has its own tracker (Linear, its own Teamwork…): any text or link goes.
+  const invalid = entries.filter((e) => !e.project && !isValidTask(e, allowed)).map((e) => e.taskName);
   if (invalid.length) {
     throw badRequest(
       `These tasks need a ${config.taskUrlPrefix} link ` +
@@ -196,8 +201,8 @@ export async function upsert(input: {
     );
   }
 
-  // Official task names from Teamwork (best-effort).
-  const titles = await teamwork.resolveMany(entries.map((e) => e.href));
+  // Official task names from Teamwork (best-effort; our token only sees this project's tasks).
+  const titles = await teamwork.resolveMany(entries.map((e) => (e.project ? null : e.href)));
 
   const [report] = await db()
     .insert(dailyReports)
@@ -235,6 +240,7 @@ export async function upsert(input: {
           resolvedTitle: titles[i] ?? null,
           inProgress: e.inProgress ?? false,
           progress: e.inProgress && e.progress != null ? e.progress : null,
+          project: e.project ?? null,
           position: i,
         })),
       ),
@@ -253,7 +259,14 @@ export async function importManual(dto: {
   email?: string;
   date?: string;
   text: string;
-  entries?: { taskName?: string; href?: string; hours?: number; inProgress?: boolean; progress?: number | null }[];
+  entries?: {
+    taskName?: string;
+    href?: string;
+    hours?: number;
+    inProgress?: boolean;
+    progress?: number | null;
+    project?: string | null;
+  }[];
 }): Promise<DailyReport & { wipSync: wip.WipSyncResult }> {
   let member: Member | null;
   if (dto.memberId) {
@@ -276,6 +289,7 @@ export async function importManual(dto: {
       hours: e.hours ?? 0,
       inProgress: e.inProgress ?? false,
       progress: e.progress ?? null,
+      project: e.project ?? null,
     })),
   });
 
@@ -283,7 +297,10 @@ export async function importManual(dto: {
   try {
     wipSync = await wip.syncReport(member, {
       date: report.date,
-      entries: report.entries.map((e) => ({ ...e, reportId: report.id })),
+      // The sheet cell holds the whole day, other projects included.
+      entries: [...report.entries, ...report.otherEntries]
+        .sort((a, b) => a.position - b.position)
+        .map((e) => ({ ...e, reportId: report.id })),
     });
   } catch (err) {
     wipSync = { updated: false, error: err instanceof Error ? err.message : String(err) };
@@ -335,22 +352,32 @@ export async function saveAutoWip(
   });
   const kept = existing
     ? await db()
-        .select({ href: reportEntries.href, taskName: reportEntries.taskName, hours: reportEntries.hours })
+        .select({
+          href: reportEntries.href,
+          taskName: reportEntries.taskName,
+          hours: reportEntries.hours,
+          inProgress: reportEntries.inProgress,
+          progress: reportEntries.progress,
+          project: reportEntries.project,
+        })
         .from(reportEntries)
         .where(eq(reportEntries.reportId, existing.id))
+        .orderBy(reportEntries.position)
     : [];
   if (existing && existing.source !== 'auto-wip' && kept.some((e) => e.hours > 0)) return 'kept-report';
   // Notes and hours come from the lines themselves (see annotateLines).
-  const entries = entriesFromLines(lines, await taskTypes.getAllowedSet());
+  const entries: UpsertEntry[] = entriesFromLines(lines, await taskTypes.getAllowedSet());
   if (!entries.length) return 'nothing-to-save';
   // A linked task the cell gives no detail keeps the one already reported.
-  const notes = new Map(kept.filter((e) => e.href && e.taskName.trim()).map((e) => [e.href!, e.taskName]));
+  const notes = new Map(kept.filter((e) => !e.project && e.href && e.taskName.trim()).map((e) => [e.href!, e.taskName]));
   for (const e of entries) {
     const url = teamwork.canonicalTaskUrl(e.href);
     const linkTitleOnly = e.href && !lines.some((l) => l.url === e.href && splitSuffix(l.suffix).note);
     if (url && linkTitleOnly && notes.has(url)) e.taskName = notes.get(url)!;
   }
   const rawText = lines.map((l) => `${l.prefix ?? ''}${l.display}${l.suffix ?? ''}`).join('\n');
+  // Auto-WIP only knows this project's tasks: other projects' ones already logged stay.
+  entries.push(...kept.filter((e) => e.project));
   await upsert({ member, date, rawText, source: 'auto-wip', entries });
   return 'saved';
 }

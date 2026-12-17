@@ -21,6 +21,8 @@ export interface Member {
   wipName: string | null;
   teamworkEmail: string | null;
   autoWip: boolean;
+  /** "Team" column of the WIP sheet, e.g. "D1 + Visibl" (kept in step by the morning job). */
+  wipTeam: string | null;
   createdAt: string;
 }
 
@@ -38,6 +40,8 @@ export interface ReportEntry {
   /** % complete when in progress (0-99), optional. */
   progress: number | null;
   position: number;
+  /** Another project the time went to (e.g. "Visibl"); null = this project. */
+  project: string | null;
 }
 
 export interface DailyReport {
@@ -45,7 +49,10 @@ export interface DailyReport {
   date: string;
   source: 'google-chat' | 'manual' | 'auto-wip';
   member: MemberRef;
+  /** This project's tasks: everything reports and totals count. */
   entries: ReportEntry[];
+  /** Tasks of the member's other projects: shown apart, never counted. */
+  otherEntries: ReportEntry[];
   createdAt: string;
   updatedAt: string;
 }
@@ -110,23 +117,11 @@ export interface DailyOverview {
   members: MemberDayStat[];
 }
 
-export interface PreviewEntry {
-  taskName: string;
-  hours: number;
-  href: string | null;
-  valid: boolean;
-}
-
-export interface PreviewResult {
-  entries: PreviewEntry[];
-  ignored: string[];
-  totalHours: number;
-  invalid: string[];
-}
-
 export interface ReportConfig {
   taskUrlPrefix: string;
   noUrlAllowedTasks: string[];
+  /** This project's name in the WIP sheet's Team column ("D1"). */
+  projectCode: string;
 }
 
 export interface SummaryResult {

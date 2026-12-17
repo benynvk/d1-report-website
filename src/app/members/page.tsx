@@ -146,6 +146,11 @@ export default function MembersPage() {
                     </td>
                     <td className="m-wip">
                       {m.wipName ?? <span className="muted">-</span>}
+                      {m.wipTeam?.includes('+') && (
+                        <div className="muted" title="Team in the WIP sheet - other projects get their own section in the report form">
+                          {m.wipTeam}
+                        </div>
+                      )}
                       {warnings.length > 0 && <div className="warn-text">{warnings.join(' · ')}</div>}
                     </td>
                     <td className="c m-auto">

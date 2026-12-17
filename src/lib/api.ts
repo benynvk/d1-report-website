@@ -5,7 +5,6 @@ import type {
   DailyOverview,
   DailyReport,
   Member,
-  PreviewResult,
   Project,
   ReportConfig,
   SummaryResult,
@@ -90,8 +89,6 @@ const qs = (params: Record<string, string | undefined>) => {
 
 export const api = {
   // Project
-  activeProject: () => request<Project>('/projects/active'),
-
   // Members
   listMembers: () => fetchMembers(),
   createMember: (data: {
@@ -136,11 +133,6 @@ export const api = {
   reportConfig: () => request<ReportConfig>('/reports/config'),
   resolveTaskTitle: (url: string) =>
     request<{ title: string | null }>(`/reports/resolve-title${qs({ url })}`),
-  previewReport: (text: string) =>
-    request<PreviewResult>('/reports/preview', {
-      method: 'POST',
-      body: JSON.stringify({ text }),
-    }),
   importReport: (data: {
     memberId?: string;
     email?: string;
