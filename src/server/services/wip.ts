@@ -10,7 +10,7 @@ import * as members from './members';
 import { getActiveProject, getActiveProjectId, update as updateProject } from './projects';
 import { cellSegments, type CellSegment, type SheetCell } from './auto-wip-rules';
 import * as teamwork from './teamwork';
-import { taskNote } from '../../lib/format';
+import { taskNote, withoutProjectPrefix } from '../../lib/format';
 
 const { wipConfigs } = schema;
 
@@ -685,6 +685,19 @@ function wipColumnFor(dateIso: string): WipColumn {
 }
 
 /**
+ * Another project's task as it reads under that project's heading: its name
+ * typed up front is dropped ("Visbl - <link> - note" -> "<link> - note"), and
+ * a link left at the front becomes the task's link with the rest as its note.
+ */
+function underItsHeading(e: ReportEntry): ReportEntry {
+  if (e.href || !e.taskName) return e;
+  const text = withoutProjectPrefix(e.taskName, e.project!);
+  const link = text.match(/^(https?:\/\/\S+)(?:\s*[-–:]?\s+([\s\S]*))?$/i);
+  if (!link) return { ...e, taskName: text };
+  return { ...e, href: teamwork.canonicalTaskUrl(link[1]) ?? link[1], taskName: (link[2] ?? '').trim() };
+}
+
+/**
  * Mirrors a just-saved report into the WIP sheet: Morning gets the task
  * list, Evening gets "task (2h) => Done/In progress". Full-time members with
  * a WIP name only. Never throws — the report is already saved.
@@ -724,7 +737,7 @@ export async function syncReport(
   });
 
   const own = tasks.filter((e) => !e.project);
-  const others = tasks.filter((e) => e.project);
+  const others = tasks.filter((e) => e.project).map(underItsHeading);
   let lines: RichLine[];
   if (!others.length) {
     lines = own.map((e) => line(e, own.length > 1)); // a lone task reads better unbulleted

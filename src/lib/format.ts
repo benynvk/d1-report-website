@@ -111,3 +111,27 @@ export function otherProjects(wipTeam: string | null | undefined, main: string |
     .map((p) => p.trim())
     .filter((p) => p && p.toLowerCase() !== own);
 }
+
+/** True when `a` and `b` differ by at most one letter (case-insensitive), e.g. "Visbl" ~ "Visibl". */
+function nearlySameWord(a: string, b: string): boolean {
+  const x = a.toLowerCase();
+  const y = b.toLowerCase();
+  if (x === y) return true;
+  // Short names (e.g. "D1") must match exactly — one letter off is another word.
+  if (Math.min(x.length, y.length) < 4 || Math.abs(x.length - y.length) > 1) return false;
+  let i = 0;
+  while (i < x.length && i < y.length && x[i] === y[i]) i++;
+  // One substitution, insertion or deletion at the first mismatch, then the rest must agree.
+  return x.slice(i + 1) === y.slice(i + 1) || x.slice(i) === y.slice(i + 1) || x.slice(i + 1) === y.slice(i);
+}
+
+/**
+ * Drops the project's own name typed in front of one of its tasks — it already
+ * sits under that project's heading: "Visbl - <link> - note" -> "<link> - note"
+ * (one letter off allowed; separator "-", ":", "|" or just a space).
+ */
+export function withoutProjectPrefix(text: string, project: string): string {
+  const words = project.trim().split(/\s+/).length;
+  const m = text.trim().match(new RegExp(`^((?:\\S+\\s+){${words - 1}}[^\\s:|]+?)(?:\\s*[-:|]\\s*|\\s+)(\\S[\\s\\S]*)$`));
+  return m && nearlySameWord(m[1].replace(/\s+/g, ' '), project.trim().replace(/\s+/g, ' ')) ? m[2].trim() : text.trim();
+}
