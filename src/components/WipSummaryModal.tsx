@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import { DateField } from './DateField';
 import { SkeletonText } from './Skeleton';
 import { formatDate, progressLabel, reportLabel, taskNote } from '@/lib/format';
-import type { DailyReport, Member } from '@/lib/types';
+import type { Attendance, DailyReport, Member } from '@/lib/types';
 
 function today(): string {
   return new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
@@ -33,6 +33,20 @@ function shortDate(iso: string): string {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+const isFullDay = (a: Attendance) => a.hours == null || a.hours >= 8;
+/** 'Full-day off' (8h, or unset) or '2h off' / '4h off'. */
+const leaveLabel = (a: Attendance) => (isFullDay(a) ? 'Full-day off' : `${round2(a.hours ?? 0)}h off`);
+
+/**
+ * 'Today: Full-day off' for a day with nothing but leave, else what was worked
+ * and/or taken off in brackets: 'Yesterday: (5.75h, 2h off)', 'Today: (4h off)'.
+ */
+function dayHeading(label: string, hours: number, leave?: Attendance): string {
+  if (leave && isFullDay(leave) && !hours) return `${label}: ${leaveLabel(leave)}`;
+  const parts = [hours ? `${hours}h` : '', leave ? leaveLabel(leave) : ''].filter(Boolean);
+  return `${label}:${parts.length ? ` (${parts.join(', ')})` : ''}`;
+}
+
 /**
  * Renders the two days into the plain-text block the leader pastes into the
  * manager's chat:
@@ -45,6 +59,11 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  *   Today:
  *   - Mob app UI improvement
  *
+ *   Khoa:
+ *   Yesterday: (5.75h, 2h off)
+ *   - Force Update (5.75h) => Done
+ *   Today: Full-day off
+ *
  * Yesterday's status comes from each Teamwork task's in-progress tick in the
  * Add report modal - unticked means it was finished, so "Done". "Other task"
  * rows never carry a status.
@@ -54,8 +73,11 @@ function buildSummary(
   prev: string,
   reports: DailyReport[],
   members: Member[],
+  leaves: Attendance[],
 ): string {
   const days = new Map<string, { yesterday?: DailyReport; today?: DailyReport }>();
+  const leaveOn = (memberId: string, day: string) =>
+    leaves.find((a) => a.status === 'holiday' && a.member.id === memberId && a.date === day);
   for (const r of reports) {
     const slot = days.get(r.member.id) ?? {};
     if (r.date === prev) slot.yesterday = r;
@@ -63,11 +85,11 @@ function buildSummary(
     days.set(r.member.id, slot);
   }
 
-  // Members list order first (stable), then anyone who reported but is no
-  // longer in the list.
+  // Members list order first (stable), then anyone who reported or was off but
+  // is no longer in the list.
   const ordered = [
     ...members,
-    ...reports.map((r) => r.member).filter((m) => !members.some((x) => x.id === m.id)),
+    ...[...reports, ...leaves].map((r) => r.member).filter((m) => !members.some((x) => x.id === m.id)),
   ];
   const seen = new Set<string>();
 
@@ -76,14 +98,17 @@ function buildSummary(
     if (seen.has(m.id)) continue;
     seen.add(m.id);
     const slot = days.get(m.id);
-    if (!slot?.yesterday && !slot?.today) continue;
+    const leaveYesterday = leaveOn(m.id, prev);
+    const leaveToday = leaveOn(m.id, date);
+    if (!slot?.yesterday && !slot?.today && !leaveYesterday && !leaveToday) continue;
 
     const lines = [`${m.name}:`];
 
-    if (slot.yesterday) {
-      const total = round2(slot.yesterday.entries.reduce((s, e) => s + e.hours, 0));
-      lines.push(`Yesterday:${total ? ` (${total}h)` : ''}`);
-      for (const e of slot.yesterday.entries) {
+    if (slot?.yesterday || leaveYesterday) {
+      const entries = slot?.yesterday?.entries ?? [];
+      const total = round2(entries.reduce((s, e) => s + e.hours, 0));
+      lines.push(dayHeading('Yesterday', total, leaveYesterday));
+      for (const e of entries) {
         const hours = e.hours ? ` (${round2(e.hours)}h)` : '';
         // Only Teamwork tasks get a status: an "other task" (a meeting, a
         // review) is nothing you finish, so it never reads Done/In progress.
@@ -94,9 +119,9 @@ function buildSummary(
         lines.push(`- ${reportLabel(e)}${note}${hours}${status}`);
       }
     }
-    if (slot.today) {
-      lines.push('Today:');
-      for (const e of slot.today.entries) lines.push(`- ${reportLabel(e)}${taskNote(e) ? `: ${taskNote(e)}` : ''}`);
+    if (slot?.today || leaveToday) {
+      lines.push(dayHeading('Today', 0, leaveToday));
+      for (const e of slot?.today?.entries ?? []) lines.push(`- ${reportLabel(e)}${taskNote(e) ? `: ${taskNote(e)}` : ''}`);
     }
     blocks.push(lines.join('\n'));
   }
@@ -133,12 +158,11 @@ export function WipSummaryModal({
     let cancelled = false;
     setLoading(true);
     setError('');
-    api
-      .listReports({ from: prev, to: date })
-      .then((reports) => {
+    Promise.all([api.listReports({ from: prev, to: date }), api.listAttendance({ from: prev, to: date })])
+      .then(([reports, leaves]) => {
         if (cancelled) return;
         const relevant = reports.filter((r) => r.date === prev || r.date === date);
-        setText(buildSummary(date, prev, relevant, members));
+        setText(buildSummary(date, prev, relevant, members, leaves.filter((a) => a.date === prev || a.date === date)));
         setCount(relevant.length);
       })
       .catch((e) => !cancelled && setError(e.message))
